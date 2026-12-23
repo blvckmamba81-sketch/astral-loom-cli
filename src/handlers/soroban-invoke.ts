@@ -10,9 +10,18 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { readConfig } from '../commands/config.js';
+import { resolveAddressOrAlias } from '../config/aliases.js';
 import { SIMULATION_SOURCE_ACCOUNT, resolveNetwork } from '../network.js';
 import { getErrorHints, printErrorHints } from '../errors/hints.js';
 import { redactSecrets, sanitizeError } from '../security/redact.js';
+import { validateEndpointUrl } from '../security/url-guard.js';
+import {
+  CliError,
+  ExitCode,
+  errorMessage,
+  handleCommandError,
+  resolveSimulationExitCode,
+} from '../exit-codes.js';
 import { errorSafe } from '../utils/logger.js';
 import { withSpinner } from '../ui/spinner.js';
 import {
@@ -51,6 +60,7 @@ export async function runSorobanInvoke(
   options: {
     network: string;
     rpcUrl?: string;
+    allowHttp?: boolean;
     source: string;
     json?: boolean;
     printXdr?: boolean;
@@ -58,19 +68,32 @@ export async function runSorobanInvoke(
   },
   command: Command,
 ): Promise<void> {
-  const usageError = (text: string) => {
+  const usageError = (text: string, code: ExitCode = ExitCode.GENERAL_ERROR) => {
     const message = redactSecrets(`❌ ${text}`);
     if (options.json) {
       errorSafe(JSON.stringify({ error: message, hint: [] }));
     } else {
       errorSafe(message);
     }
-    process.exitCode = 1;
+    process.exitCode = code;
   };
 
   try {
-    if (!StrKey.isValidContract(contractId)) {
-      usageError(`Invalid Soroban contract ID: "${contractId}"`);
+    const savedConfig = readConfig();
+    const isCliNetwork = command.getOptionValueSource('network') === 'cli';
+    const targetNetwork = isCliNetwork
+      ? options.network
+      : savedConfig.network || options.network || 'testnet';
+    const netConfig = resolveNetwork(targetNetwork);
+    const rpcUrl = options.rpcUrl || savedConfig.rpcUrl || netConfig.rpcUrl;
+    validateEndpointUrl(rpcUrl, { allowHttpLocalhost: options.allowHttp === true });
+    const rpcServerOptions = {
+      allowHttp: options.allowHttp === true && rpcUrl.startsWith('http://'),
+    };
+
+    const resolvedContractId = resolveAddressOrAlias(contractId, netConfig.name);
+    if (!StrKey.isValidContract(resolvedContractId)) {
+      usageError(`Invalid Soroban contract ID: "${resolvedContractId}"`, ExitCode.VALIDATION_ERROR);
       return;
     }
 
@@ -96,27 +119,19 @@ export async function runSorobanInvoke(
       return;
     }
 
-    const savedConfig = readConfig();
-    const isCliNetwork = command.getOptionValueSource('network') === 'cli';
-    const targetNetwork = isCliNetwork
-      ? options.network
-      : savedConfig.network || options.network || 'testnet';
-    const netConfig = resolveNetwork(targetNetwork);
-    const rpcUrl = options.rpcUrl || savedConfig.rpcUrl || netConfig.rpcUrl;
-
     let server: rpc.Server | undefined;
     let methodName: string;
     let scValArgs: xdr.ScVal[];
     if (options.interactive) {
-      server = new rpc.Server(rpcUrl);
+      server = new rpc.Server(rpcUrl, rpcServerOptions);
       let spec: contract.Spec;
       try {
-        const wasm = await server.getContractWasmByContractId(contractId);
+        const wasm = await server.getContractWasmByContractId(resolvedContractId);
         spec = contract.Spec.fromWasm(wasm);
       } catch (error: unknown) {
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(
-          `Could not read the contract spec of ${contractId}: ${reason}. A Stellar Asset ` +
+          `Could not read the contract spec of ${resolvedContractId}: ${reason}. A Stellar Asset ` +
             'Contract has no WASM spec; call it without --interactive.',
           { cause: error },
         );
@@ -125,7 +140,7 @@ export async function runSorobanInvoke(
         spec,
         method,
         terminal: interactiveTerminal,
-        parse: parseCliScValArg,
+        parse: (argStr) => parseCliScValArg(argStr, netConfig.name),
       });
       methodName = prompted.method;
       scValArgs = prompted.args;
@@ -133,7 +148,7 @@ export async function runSorobanInvoke(
       out.write('\nEquivalent command:\n');
       out.write(
         `  ${formatEquivalentCommand({
-          contractId,
+          contractId: resolvedContractId,
           method: methodName,
           tokens: prompted.tokens,
           network: netConfig.name,
@@ -152,11 +167,18 @@ export async function runSorobanInvoke(
       out.write('\n');
     } else {
       methodName = method as string;
-      scValArgs = args.map((argStr) => parseCliScValArg(argStr));
+      try {
+        scValArgs = args.map((argStr) => parseCliScValArg(argStr, netConfig.name));
+      } catch (error) {
+        throw new CliError(`Invalid argument: ${errorMessage(error)}`, ExitCode.VALIDATION_ERROR, {
+          cause: error,
+        });
+      }
     }
 
-    const contractClient = new Contract(contractId);
-    const account = new Account(options.source, '0');
+    const resolvedSource = resolveAddressOrAlias(options.source, netConfig.name);
+    const contractClient = new Contract(resolvedContractId);
+    const account = new Account(resolvedSource, '0');
     const tx = new TransactionBuilder(account, {
       fee: '100',
       networkPassphrase: netConfig.networkPassphrase,
@@ -170,7 +192,7 @@ export async function runSorobanInvoke(
       if (options.json) {
         console.log(
           JSON.stringify({
-            contractId,
+            contractId: resolvedContractId,
             method: methodName,
             network: netConfig.name,
             xdr: txXdr,
@@ -182,10 +204,12 @@ export async function runSorobanInvoke(
       return;
     }
 
-    const simServer = server ?? new rpc.Server(rpcUrl);
+    const simServer = server ?? new rpc.Server(rpcUrl, rpcServerOptions);
 
     if (!options.json) {
-      console.log(`Simulating ${methodName} on contract ${contractId} (${netConfig.name})...`);
+      console.log(
+        `Simulating ${methodName} on contract ${resolvedContractId} (${netConfig.name})...`,
+      );
     }
 
     const simResult = await withSpinner(
@@ -204,13 +228,13 @@ export async function runSorobanInvoke(
         errorSafe('❌ Simulation Error:', simError);
         printErrorHints(simResult.error);
       }
-      process.exitCode = 1;
+      handleCommandError(new CliError(simResult.error, resolveSimulationExitCode(simResult.error)));
       return;
     }
 
     if (rpc.Api.isSimulationRestore(simResult)) {
       if (options.json) {
-        console.error(
+        errorSafe(
           JSON.stringify({
             error: 'RESTORE_REQUIRED',
             restoreMinResourceFee: simResult.restorePreamble.minResourceFee,
@@ -218,15 +242,11 @@ export async function runSorobanInvoke(
           }),
         );
       } else {
-        console.error('⚠️  Simulation requires state restoration before invocation.');
-        console.error(
-          'Restore Min Resource Fee:',
-          simResult.restorePreamble.minResourceFee,
-          'stroops',
-        );
+        errorSafe('⚠️  Simulation requires state restoration before invocation.');
+        errorSafe('Restore Min Resource Fee:', simResult.restorePreamble.minResourceFee, 'stroops');
         printErrorHints('RESTORE_REQUIRED');
       }
-      process.exitCode = 1;
+      handleCommandError(new CliError('RESTORE_REQUIRED', ExitCode.RESTORE_REQUIRED));
       return;
     }
 
@@ -236,7 +256,7 @@ export async function runSorobanInvoke(
         console.log(
           JSON.stringify(
             {
-              contractId,
+              contractId: resolvedContractId,
               method: methodName,
               network: netConfig.name,
               minResourceFee: simResult.minResourceFee,
@@ -260,16 +280,16 @@ export async function runSorobanInvoke(
         errorSafe(`❌ ${message}`);
         printErrorHints(message);
       }
-      process.exitCode = 1;
+      handleCommandError(new CliError(message, ExitCode.SIMULATION_ERROR));
     }
   } catch (error: unknown) {
-    const message = redactSecrets(error instanceof Error ? error.message : String(error));
+    const message = redactSecrets(errorMessage(error));
     if (options.json) {
       errorSafe(JSON.stringify(sanitizeError({ error: message, hint: getErrorHints(error) })));
     } else {
       errorSafe('❌ Error:', message);
       printErrorHints(error);
     }
-    process.exitCode = 1;
+    handleCommandError(error);
   }
 }
