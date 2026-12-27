@@ -185,6 +185,9 @@ describe('tx command wiring', () => {
       'trustline',
       'claimable-create',
       'claimable-claim',
+      'build-payment',
+      'batch-payment',
+      'preconditions',
     ]);
   });
 });

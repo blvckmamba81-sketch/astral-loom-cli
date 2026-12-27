@@ -1,3 +1,4 @@
+import { bigintReplacer } from '../formatters/serialize.js';
 import type { Command } from 'commander';
 import {
   Account,
@@ -11,6 +12,9 @@ import {
 import { readConfig } from '../commands/config.js';
 import { parseCliScValArg } from '../soroban/scval-parser.js';
 import { resolveNetwork } from '../network.js';
+import { redactSecrets } from '../security/redact.js';
+import { validateEndpointUrl } from '../security/url-guard.js';
+import { errorSafe } from '../utils/logger.js';
 
 export interface TraceEventNode {
   kind: 'event' | 'error';
@@ -48,18 +52,15 @@ export interface TraceResult {
  * JSON serializer that safely converts BigInt and Buffer/Uint8Array values.
  */
 export function formatJsonSafe(value: unknown, indent = 2): string {
-  return JSON.stringify(
-    value,
-    (_key, val: unknown) => {
-      if (typeof val === 'bigint') {
-        return val.toString();
-      }
-      if (val instanceof Uint8Array || Buffer.isBuffer(val)) {
-        return Buffer.from(val).toString('hex');
-      }
-      return val;
-    },
-    indent,
+  return redactSecrets(
+    JSON.stringify(
+      value,
+      (key, val: unknown) =>
+        val instanceof Uint8Array || Buffer.isBuffer(val)
+          ? Buffer.from(val).toString('hex')
+          : bigintReplacer(key, val),
+      indent,
+    ),
   );
 }
 
@@ -315,6 +316,7 @@ export async function runContractTrace(
     txHash?: string;
     network: string;
     rpcUrl?: string;
+    allowHttp?: boolean;
     source: string;
     json?: boolean;
   },
@@ -340,7 +342,10 @@ export async function runContractTrace(
       : savedConfig.network || options.network || 'testnet';
     const netConfig = resolveNetwork(targetNetwork);
     const rpcUrl = options.rpcUrl || savedConfig.rpcUrl || netConfig.rpcUrl;
-    const server = new rpc.Server(rpcUrl);
+    validateEndpointUrl(rpcUrl, { allowHttpLocalhost: options.allowHttp === true });
+    const server = new rpc.Server(rpcUrl, {
+      allowHttp: options.allowHttp === true && rpcUrl.startsWith('http://'),
+    });
 
     let trace: TraceResult;
 
@@ -392,7 +397,7 @@ export async function runContractTrace(
         source: 'simulation',
         network: netConfig.name,
         status: isError ? 'error' : 'success',
-        error: isError ? simResult.error : undefined,
+        error: isError ? redactSecrets(simResult.error) : undefined,
         frames,
         rootEvents,
       };
@@ -408,8 +413,8 @@ export async function runContractTrace(
       process.exitCode = 1;
     }
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('❌ Error:', message);
+    const message = redactSecrets(error instanceof Error ? error.message : String(error));
+    errorSafe('❌ Error:', message);
     process.exitCode = 1;
   }
 }

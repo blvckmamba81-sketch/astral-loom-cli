@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { Command } from 'commander';
 import {
   FeeBumpTransaction,
@@ -9,12 +10,17 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { InputError, readTextInput } from '../io/input.js';
+import { CliError, ExitCode, errorMessage, handleCommandError } from '../exit-codes.js';
+import { formatJsonSafe, safeDecodeScVal } from './contract-trace.js';
 import { readConfig } from '../commands/config.js';
 import { resolveNetwork } from '../network.js';
 import { redactSecrets, sanitizeError } from '../security/redact.js';
 import { errorSafe, logSafe } from '../utils/logger.js';
 import { withSpinner } from '../ui/spinner.js';
 import { decodeXdr, encodeXdr, resolveXdrType, type SupportedXdrType } from '../xdr/codec.js';
+import { diffEnvelopes, type DiffEntry, type DiffResult, type JsonValue } from '../xdr/diff.js';
+import { buildSep7TransactionUri, parseSep7Uri } from '../xdr/sep7.js';
+import { streamDecodeXdr } from '../xdr/stream.js';
 
 export interface DecodeOptions {
   type: string;
@@ -29,6 +35,12 @@ export interface EncodeOptions {
   json?: boolean;
   file?: string;
   stdin?: boolean;
+}
+
+export interface StreamOptions {
+  type: string;
+  continueOnError?: boolean;
+  select?: string;
 }
 
 function formatRedactedError(error: unknown): string {
@@ -70,7 +82,13 @@ export async function runDecodeXdr(
     logSafe(JSON.stringify(decoded.value, undefined, spacing));
   } catch (error: unknown) {
     errorSafe(`Failed to decode XDR as ${xdrType}:`, formatRedactedError(error));
-    process.exitCode = 1;
+    handleCommandError(
+      new CliError(
+        `Failed to decode XDR as ${xdrType}: ${errorMessage(error)}`,
+        ExitCode.VALIDATION_ERROR,
+        { cause: error },
+      ),
+    );
   }
 }
 
@@ -109,6 +127,23 @@ export async function runEncodeXdr(
     }
   } catch (error: unknown) {
     errorSafe(`Failed to encode XDR as ${xdrType}:`, formatRedactedError(error));
+    process.exitCode = 1;
+  }
+}
+
+export async function runStreamXdr(options: StreamOptions): Promise<void> {
+  try {
+    const result = await streamDecodeXdr({
+      input: process.stdin,
+      output: process.stdout,
+      errorOutput: process.stderr,
+      type: options.type,
+      continueOnError: options.continueOnError,
+      select: options.select,
+    });
+    if (result.failedLines > 0) process.exitCode = 1;
+  } catch (error: unknown) {
+    errorSafe('❌ XDR stream error:', formatRedactedError(error));
     process.exitCode = 1;
   }
 }
@@ -405,6 +440,1080 @@ export async function runVerifySig(
 /** Smallest per-operation fee the network accepts, in stroops. */
 export const MIN_BASE_FEE_STROOPS = 100n;
 
+/** Maximum number of operations the Stellar protocol allows in one transaction. */
+export const MAX_TRANSACTION_OPERATIONS = 100;
+
+const MAX_MEMO_TEXT_BYTES = 28;
+const UINT64_MAX = 18446744073709551615n;
+
+export type ValidationStatus = 'pass' | 'warn' | 'fail';
+
+export interface ValidationCheck {
+  id: string;
+  label: string;
+  status: ValidationStatus;
+  message: string;
+}
+
+export interface ValidationSummary {
+  pass: number;
+  warn: number;
+  fail: number;
+}
+
+export interface FeeReport {
+  totalStroops: string;
+  perOperationStroops: string;
+  operationCount: number;
+}
+
+export interface TimeBoundsReport {
+  minTime: string | null;
+  maxTime: string | null;
+  validFrom: string | null;
+  expiresAt: string | null;
+  infinite: boolean;
+  expired: boolean;
+  notYetValid: boolean;
+  remainingSeconds: number | null;
+}
+
+export interface MemoLike {
+  type: string;
+  value: string | Uint8Array | null;
+}
+
+export interface MemoReport {
+  type: string;
+  value: string | null;
+  valid: boolean;
+  reason: string;
+}
+
+export interface SignatureHintMatch {
+  index: number;
+  hint: string;
+  matchedAccounts: string[];
+  matched: boolean;
+  valid: boolean;
+}
+
+export interface InnerTransactionReport {
+  source: string;
+  sequence: string;
+  operationCount: number;
+  operationTypes: string[];
+  fee: FeeReport;
+  timeBounds: TimeBoundsReport;
+  memo: MemoReport;
+  signatures: SignatureHintMatch[];
+}
+
+export interface FeeBumpReport {
+  feeSource: string;
+  inner: InnerTransactionReport;
+}
+
+export interface EnvelopeValidation {
+  envelopeType: 'tx' | 'feeBump';
+  source: string;
+  operationCount: number;
+  operationTypes: string[];
+  fee: FeeReport;
+  timeBounds: TimeBoundsReport;
+  memo: MemoReport;
+  signatures: SignatureHintMatch[];
+  feeBump: FeeBumpReport | null;
+  checks: ValidationCheck[];
+  summary: ValidationSummary;
+  valid: boolean;
+}
+
+export interface ValidateReport {
+  network: string;
+  networkPassphrase: string;
+  strict: boolean;
+  valid: boolean;
+  passed: boolean;
+  envelopeType: 'tx' | 'feeBump' | null;
+  source: string | null;
+  operationCount: number | null;
+  operationTypes: string[];
+  fee: FeeReport | null;
+  timeBounds: TimeBoundsReport | null;
+  memo: MemoReport | null;
+  signatures: SignatureHintMatch[];
+  feeBump: FeeBumpReport | null;
+  checks: ValidationCheck[];
+  summary: ValidationSummary;
+}
+
+/** Validate a memo value and report it in a BigInt-safe form. */
+export function describeMemo(memo: MemoLike): MemoReport {
+  if (memo.type === 'none') {
+    return { type: 'none', value: null, valid: true, reason: '' };
+  }
+  if (memo.type === 'text') {
+    const raw = memo.value;
+    if (typeof raw !== 'string' && !(raw instanceof Uint8Array)) {
+      return { type: 'text', value: null, valid: false, reason: 'text memo has no value' };
+    }
+    const bytes = typeof raw === 'string' ? Buffer.from(raw, 'utf8') : Buffer.from(raw);
+    let text: string;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return { type: 'text', value: null, valid: false, reason: 'text memo is not valid UTF-8' };
+    }
+    if (bytes.length > MAX_MEMO_TEXT_BYTES) {
+      return {
+        type: 'text',
+        value: text,
+        valid: false,
+        reason: `text memo is ${bytes.length} bytes, above the ${MAX_MEMO_TEXT_BYTES}-byte limit`,
+      };
+    }
+    return { type: 'text', value: text, valid: true, reason: '' };
+  }
+  if (memo.type === 'id') {
+    const raw = typeof memo.value === 'string' ? memo.value : '';
+    if (!/^\d+$/.test(raw)) {
+      return {
+        type: 'id',
+        value: raw,
+        valid: false,
+        reason: 'id memo must be a non-negative integer',
+      };
+    }
+    if (BigInt(raw) > UINT64_MAX) {
+      return { type: 'id', value: raw, valid: false, reason: 'id memo exceeds the uint64 maximum' };
+    }
+    return { type: 'id', value: raw, valid: true, reason: '' };
+  }
+  if (memo.type === 'hash' || memo.type === 'return') {
+    const raw = memo.value;
+    if (!(raw instanceof Uint8Array) || raw.length !== 32) {
+      const size = raw instanceof Uint8Array ? raw.length : 0;
+      const label = memo.type === 'hash' ? 'Hash' : 'Return';
+      return {
+        type: memo.type,
+        value: null,
+        valid: false,
+        reason: `${label} memo must be 32 bytes, got ${size}`,
+      };
+    }
+    return {
+      type: memo.type,
+      value: Buffer.from(raw).toString('hex'),
+      valid: true,
+      reason: '',
+    };
+  }
+  return { type: memo.type, value: null, valid: false, reason: `unknown memo type "${memo.type}"` };
+}
+
+/** Describe transaction timebounds relative to `nowSeconds` (UTC). */
+export function describeTimeBounds(
+  timeBounds: { minTime: string; maxTime: string } | undefined,
+  nowSeconds: number,
+): TimeBoundsReport {
+  const min = timeBounds?.minTime ?? '0';
+  const max = timeBounds?.maxTime ?? '0';
+  const minBig = BigInt(min);
+  const maxBig = BigInt(max);
+  const nowBig = BigInt(nowSeconds);
+  const infinite = maxBig === 0n;
+  const expired = !infinite && maxBig <= nowBig;
+  const notYetValid = minBig > nowBig;
+  return {
+    minTime: timeBounds?.minTime ?? null,
+    maxTime: timeBounds?.maxTime ?? null,
+    validFrom: minBig > 0n ? new Date(Number(minBig) * 1000).toISOString() : null,
+    expiresAt: infinite ? null : new Date(Number(maxBig) * 1000).toISOString(),
+    infinite,
+    expired,
+    notYetValid,
+    remainingSeconds: infinite || expired ? null : Number(maxBig - nowBig),
+  };
+}
+
+/** Fee totals and the rounded-up per-operation fee in stroops. */
+export function describeFee(feeStroops: string, operationCount: number): FeeReport {
+  const total = BigInt(feeStroops);
+  const divisor = BigInt(Math.max(operationCount, 1));
+  const perOperation = (total + divisor - 1n) / divisor;
+  return {
+    totalStroops: total.toString(),
+    perOperationStroops: perOperation.toString(),
+    operationCount,
+  };
+}
+
+function collectTransactionAccounts(transaction: Transaction): string[] {
+  const accounts = new Set<string>();
+  if (StrKey.isValidEd25519PublicKey(transaction.source)) {
+    accounts.add(transaction.source);
+  }
+  for (const operation of transaction.operations) {
+    if (operation.source !== undefined && StrKey.isValidEd25519PublicKey(operation.source)) {
+      accounts.add(operation.source);
+    }
+  }
+  return [...accounts];
+}
+
+function collectEnvelopeAccounts(transaction: Transaction | FeeBumpTransaction): string[] {
+  if (transaction instanceof FeeBumpTransaction) {
+    return [
+      ...new Set([
+        transaction.feeSource,
+        ...collectTransactionAccounts(transaction.innerTransaction),
+      ]),
+    ];
+  }
+  return collectTransactionAccounts(transaction);
+}
+
+/** Match each decorated signature hint to known accounts and verify matched signatures. */
+export function matchSignatureHints(
+  signatures: readonly xdr.DecoratedSignature[],
+  accountIds: readonly string[],
+  hash: Uint8Array,
+): SignatureHintMatch[] {
+  const candidates = accountIds.map((account) => ({
+    account,
+    hint: hintForPublicKey(account),
+    keypair: Keypair.fromPublicKey(account),
+  }));
+  return signatures.map((signature, index) => {
+    const hint = Buffer.from(signature.hint.toBytes()).toString('hex');
+    const signatureBytes = Buffer.from(signature.signature.toBytes());
+    const hintMatches = candidates.filter((candidate) => candidate.hint === hint);
+    return {
+      index,
+      hint,
+      matchedAccounts: hintMatches.map((candidate) => candidate.account),
+      matched: hintMatches.length > 0,
+      valid: hintMatches.some((candidate) => candidate.keypair.verify(hash, signatureBytes)),
+    };
+  });
+}
+
+function timeBoundsCheck(report: TimeBoundsReport, nowSeconds: number): ValidationCheck {
+  if (report.infinite) {
+    return {
+      id: 'timebounds',
+      label: 'Timebounds',
+      status: 'warn',
+      message: 'Infinite timeout: no maximum time bound is set.',
+    };
+  }
+  if (report.expired) {
+    const elapsed = nowSeconds - Number(report.maxTime);
+    return {
+      id: 'timebounds',
+      label: 'Timebounds',
+      status: 'fail',
+      message: `Expired at ${report.expiresAt} (UTC); expired ${elapsed}s ago.`,
+    };
+  }
+  if (report.notYetValid) {
+    return {
+      id: 'timebounds',
+      label: 'Timebounds',
+      status: 'warn',
+      message: `Not valid until ${report.validFrom} (UTC); expires at ${report.expiresAt} (UTC).`,
+    };
+  }
+  return {
+    id: 'timebounds',
+    label: 'Timebounds',
+    status: 'pass',
+    message: `Valid now; expires at ${report.expiresAt} (UTC) in ${report.remainingSeconds}s.`,
+  };
+}
+
+function signatureCheck(
+  id: string,
+  label: string,
+  matches: readonly SignatureHintMatch[],
+  unsignedMessage: string,
+  scope: string,
+): ValidationCheck {
+  if (matches.length === 0) {
+    return { id, label, status: 'warn', message: unsignedMessage };
+  }
+  const invalid = matches.filter((entry) => entry.matched && !entry.valid);
+  const unmatched = matches.filter((entry) => !entry.matched);
+  if (invalid.length > 0) {
+    return {
+      id,
+      label,
+      status: 'fail',
+      message: `${invalid.length} of ${matches.length} ${scope} signature(s) match an account hint but fail verification (wrong network or tampered).`,
+    };
+  }
+  if (unmatched.length > 0) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      message: `${unmatched.length} of ${matches.length} ${scope} signature hint(s) do not match any transaction account: ${unmatched.map((entry) => entry.hint).join(', ')}.`,
+    };
+  }
+  return {
+    id,
+    label,
+    status: 'pass',
+    message: `${matches.length} ${scope} signature(s) match account hints and verify.`,
+  };
+}
+
+/** Run all offline checks for a parsed transaction or fee-bump envelope. */
+export function validateEnvelope(
+  transaction: Transaction | FeeBumpTransaction,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): EnvelopeValidation {
+  const feeBumpTx = transaction instanceof FeeBumpTransaction ? transaction : null;
+  const inner: Transaction = feeBumpTx ? feeBumpTx.innerTransaction : (transaction as Transaction);
+  const operationTypes = inner.operations.map((operation) => operation.type);
+  const operationCount = operationTypes.length;
+  const hash = transaction.hash();
+  const signatures = matchSignatureHints(
+    transaction.signatures,
+    collectEnvelopeAccounts(transaction),
+    hash,
+  );
+  const timeBounds = describeTimeBounds(inner.timeBounds, nowSeconds);
+  const memo = describeMemo(inner.memo);
+  const fee = describeFee(transaction.fee, feeBumpTx ? operationCount + 1 : operationCount);
+
+  const feeBump: FeeBumpReport | null = feeBumpTx
+    ? {
+        feeSource: feeBumpTx.feeSource,
+        inner: {
+          source: inner.source,
+          sequence: inner.sequence,
+          operationCount,
+          operationTypes: [...operationTypes],
+          fee: describeFee(inner.fee, operationCount),
+          timeBounds,
+          memo,
+          signatures: matchSignatureHints(
+            inner.signatures,
+            collectTransactionAccounts(inner),
+            inner.hash(),
+          ),
+        },
+      }
+    : null;
+
+  const checks: ValidationCheck[] = [];
+  checks.push({
+    id: 'envelope_type',
+    label: 'Envelope type',
+    status: 'pass',
+    message: feeBumpTx
+      ? `Fee-bump envelope: fee source ${feeBumpTx.feeSource} pays for inner tx ${inner.source} (${operationCount} operation(s)).`
+      : 'Regular transaction envelope (tx).',
+  });
+  if (operationCount === 0) {
+    checks.push({
+      id: 'operations',
+      label: 'Operation count',
+      status: 'warn',
+      message: 'Transaction has no operations.',
+    });
+  } else if (operationCount > MAX_TRANSACTION_OPERATIONS) {
+    checks.push({
+      id: 'operations',
+      label: 'Operation count',
+      status: 'fail',
+      message: `Transaction has ${operationCount} operations, exceeding the maximum of ${MAX_TRANSACTION_OPERATIONS}.`,
+    });
+  } else {
+    checks.push({
+      id: 'operations',
+      label: 'Operation count',
+      status: 'pass',
+      message: `${operationCount} operation(s) (maximum ${MAX_TRANSACTION_OPERATIONS}).`,
+    });
+  }
+  if (BigInt(fee.perOperationStroops) < MIN_BASE_FEE_STROOPS) {
+    checks.push({
+      id: 'fee',
+      label: 'Fee per operation',
+      status: 'warn',
+      message: `Fee is ${fee.totalStroops} stroops total, ${fee.perOperationStroops} stroops per operation, below the ${MIN_BASE_FEE_STROOPS}-stroop network minimum.`,
+    });
+  } else {
+    checks.push({
+      id: 'fee',
+      label: 'Fee per operation',
+      status: 'pass',
+      message: `Fee is ${fee.totalStroops} stroops total, ${fee.perOperationStroops} stroops per operation.`,
+    });
+  }
+  checks.push(timeBoundsCheck(timeBounds, nowSeconds));
+  checks.push({
+    id: 'memo',
+    label: 'Memo',
+    status: memo.valid ? 'pass' : 'fail',
+    message: memo.valid
+      ? `Memo type "${memo.type}" is valid${memo.value !== null ? `: ${memo.value}` : ''}.`
+      : `Invalid memo: ${memo.reason}.`,
+  });
+  checks.push(
+    signatureCheck(
+      'signatures',
+      'Signatures',
+      signatures,
+      'No decorated signatures; the envelope is unsigned.',
+      'envelope',
+    ),
+  );
+  if (feeBump) {
+    checks.push(
+      signatureCheck(
+        'inner_signatures',
+        'Inner signatures',
+        feeBump.inner.signatures,
+        'Inner transaction has no decorated signatures.',
+        'inner',
+      ),
+    );
+  }
+
+  const summary: ValidationSummary = { pass: 0, warn: 0, fail: 0 };
+  for (const check of checks) {
+    summary[check.status] += 1;
+  }
+
+  return {
+    envelopeType: feeBumpTx ? 'feeBump' : 'tx',
+    source: inner.source,
+    operationCount,
+    operationTypes,
+    fee,
+    timeBounds,
+    memo,
+    signatures,
+    feeBump,
+    checks,
+    summary,
+    valid: summary.fail === 0,
+  };
+}
+
+export interface ValidateOptions {
+  network: string;
+  strict?: boolean;
+  json?: boolean;
+}
+
+export async function runValidateXdr(
+  xdrString: string,
+  options: ValidateOptions,
+  command: Command,
+): Promise<void> {
+  try {
+    const isCliOption = command.getOptionValueSource('network') === 'cli';
+    const targetNetwork = isCliOption
+      ? options.network
+      : readConfig().network || options.network || 'testnet';
+    const netConfig = resolveNetwork(targetNetwork);
+
+    let report: ValidateReport;
+    try {
+      const transaction = TransactionBuilder.fromXDR(xdrString.trim(), netConfig.networkPassphrase);
+      const validation = validateEnvelope(transaction);
+      report = {
+        network: netConfig.name,
+        networkPassphrase: netConfig.networkPassphrase,
+        strict: Boolean(options.strict),
+        ...validation,
+        passed: validation.valid && (!options.strict || validation.summary.warn === 0),
+      };
+    } catch (error: unknown) {
+      report = {
+        network: netConfig.name,
+        networkPassphrase: netConfig.networkPassphrase,
+        strict: Boolean(options.strict),
+        valid: false,
+        passed: false,
+        envelopeType: null,
+        source: null,
+        operationCount: null,
+        operationTypes: [],
+        fee: null,
+        timeBounds: null,
+        memo: null,
+        signatures: [],
+        feeBump: null,
+        checks: [
+          {
+            id: 'xdr_parse',
+            label: 'XDR parsing',
+            status: 'fail',
+            message: `Malformed XDR: ${formatRedactedError(error)}`,
+          },
+        ],
+        summary: { pass: 0, warn: 0, fail: 1 },
+      };
+    }
+
+    if (options.json) {
+      logSafe(JSON.stringify(report));
+    } else {
+      // Loaded here so `xdr decode`, `encode`, `fee-bump` and `verify-sig` never load cli-table3.
+      const { renderTable } = await import('../ui/table.js');
+      console.log(`Network: ${report.network}`);
+      console.log(`Envelope type: ${report.envelopeType ?? 'unknown'}`);
+      console.log(`Source: ${report.source ?? '-'}`);
+      if (report.feeBump) {
+        console.log(`Fee source: ${report.feeBump.feeSource}`);
+      }
+      console.log('');
+      console.log(
+        renderTable(
+          ['Check', 'Status', 'Details'],
+          report.checks.map((check) => [check.label, check.status.toUpperCase(), check.message]),
+        ),
+      );
+      if (report.feeBump) {
+        const { inner } = report.feeBump;
+        console.log('\nInner transaction:');
+        console.log(`  Source: ${inner.source}`);
+        console.log(
+          `  Fee: ${inner.fee.totalStroops} stroops total, ${inner.fee.perOperationStroops} stroops per operation`,
+        );
+        console.log(`  Operations: ${inner.operationCount} (${inner.operationTypes.join(', ')})`);
+        console.log(
+          `  Memo: ${inner.memo.type}${inner.memo.value !== null ? ` (${inner.memo.value})` : ''}`,
+        );
+        console.log(`  Signatures: ${inner.signatures.length}`);
+      }
+      const { pass, warn, fail } = report.summary;
+      if (fail > 0) {
+        console.log(`\n❌ Validation failed: ${fail} failed, ${warn} warning(s).`);
+      } else if (warn > 0) {
+        console.log(
+          report.strict
+            ? `\n❌ Validation failed in strict mode: ${warn} warning(s).`
+            : `\n⚠️ Validation passed with ${warn} warning(s).`,
+        );
+      } else {
+        console.log(`\n✅ Validation passed (${pass} checks).`);
+      }
+    }
+
+    if (!report.passed) {
+      process.exitCode = 1;
+    }
+export type LedgerChangeKind = 'created' | 'updated' | 'removed' | 'state' | 'restored';
+
+export interface LedgerChangeReport {
+  scope: string;
+  operationIndex: number | null;
+  type: LedgerChangeKind;
+  entryType: string;
+  key: string;
+  lastModifiedLedgerSeq: number | null;
+  data: unknown;
+}
+
+export interface MetaChangesSummary {
+  total: number;
+  created: number;
+  updated: number;
+  removed: number;
+  state: number;
+  restored: number;
+}
+
+export interface MetaChangesSection {
+  summary: MetaChangesSummary;
+  created: LedgerChangeReport[];
+  updated: LedgerChangeReport[];
+  removed: LedgerChangeReport[];
+  state: LedgerChangeReport[];
+  restored: LedgerChangeReport[];
+}
+
+export interface ContractEventReport {
+  scope: string;
+  stage: string | null;
+  type: string;
+  contractId: string | null;
+  topics: unknown[];
+  data: unknown;
+}
+
+export interface DiagnosticEventReport extends ContractEventReport {
+  inSuccessfulContractCall: boolean;
+}
+
+export interface MetaOperationReport {
+  index: number;
+  changes: LedgerChangeReport[];
+  events: ContractEventReport[];
+}
+
+export interface MetaReport {
+  metaVersion: string;
+  operationCount: number;
+  changes: MetaChangesSection;
+  operations: MetaOperationReport[];
+  returnValue: unknown;
+  returnValueXdr: string | null;
+  events: ContractEventReport[];
+  diagnosticEvents: DiagnosticEventReport[];
+}
+
+export interface OperationResultReport {
+  index: number;
+  code: string;
+  operationType: string | null;
+  resultCode: string;
+  success: boolean;
+  details: unknown;
+}
+
+export interface InnerTransactionResultReport {
+  transactionHash: string;
+  feeChargedStroops: string;
+  transactionCode: string;
+  operationResults: OperationResultReport[];
+}
+
+export interface TransactionResultReport {
+  feeChargedStroops: string;
+  transactionCode: string;
+  success: boolean;
+  operationResults: OperationResultReport[];
+  inner: InnerTransactionResultReport | null;
+}
+
+export interface InspectMetaReport {
+  meta: MetaReport | null;
+  result: TransactionResultReport | null;
+}
+
+const LEDGER_CHANGE_NAMES: Record<xdr.LedgerEntryChange['type'], LedgerChangeKind> = {
+  ledgerEntryCreated: 'created',
+  ledgerEntryUpdated: 'updated',
+  ledgerEntryRemoved: 'removed',
+  ledgerEntryState: 'state',
+  ledgerEntryRestored: 'restored',
+};
+
+const OPERATION_RESULT_FIELDS: Record<string, string> = {
+  bumpSequence: 'bumpSeqResult',
+};
+
+function describeLedgerChange(
+  change: xdr.LedgerEntryChange,
+  scope: string,
+  operationIndex: number | null,
+): LedgerChangeReport {
+  const type = LEDGER_CHANGE_NAMES[change.type];
+  if (change.type === 'ledgerEntryRemoved') {
+    const key = change.removed;
+    return {
+      scope,
+      operationIndex,
+      type,
+      entryType: key.type,
+      key: JSON.stringify(key.toJson()),
+      lastModifiedLedgerSeq: null,
+      data: key.toJson(),
+    };
+  }
+  const entry = change.value;
+  return {
+    scope,
+    operationIndex,
+    type,
+    entryType: entry.data.type,
+    key: JSON.stringify(entry.data.toJson()),
+    lastModifiedLedgerSeq: entry.lastModifiedLedgerSeq,
+    data: entry.toJson(),
+  };
+}
+
+function describeContractEvent(
+  event: xdr.ContractEvent,
+  scope: string,
+  stage: string | null,
+): ContractEventReport {
+  const rawContractId = event.contractId?.value;
+  const body = event.body.v0;
+  return {
+    scope,
+    stage,
+    type: event.type.name,
+    contractId:
+      rawContractId && rawContractId.length === 32
+        ? StrKey.encodeContract(Buffer.from(rawContractId))
+        : null,
+    topics: body.topics.map((topic) => safeDecodeScVal(topic)),
+    data: safeDecodeScVal(body.data),
+  };
+}
+
+function describeDiagnosticEvent(event: xdr.DiagnosticEvent): DiagnosticEventReport {
+  return {
+    ...describeContractEvent(event.event, 'diagnostic', null),
+    inSuccessfulContractCall: event.inSuccessfulContractCall,
+  };
+}
+
+/** Decode a TransactionMeta XDR into ledger changes, Soroban values, and events. */
+export function decodeTransactionMeta(meta: xdr.TransactionMeta): MetaReport {
+  const changes: LedgerChangeReport[] = [];
+  const operations: MetaOperationReport[] = [];
+  const events: ContractEventReport[] = [];
+  let diagnosticEvents: DiagnosticEventReport[] = [];
+  let returnValue: unknown = null;
+  let returnValueXdr: string | null = null;
+
+  const addScopeChanges = (
+    list: readonly xdr.LedgerEntryChange[],
+    scope: string,
+    operationIndex: number | null = null,
+  ): LedgerChangeReport[] => {
+    const reports = list.map((change) => describeLedgerChange(change, scope, operationIndex));
+    changes.push(...reports);
+    return reports;
+  };
+
+  const addOperation = (
+    index: number,
+    opChanges: readonly xdr.LedgerEntryChange[],
+    opEvents: readonly xdr.ContractEvent[] = [],
+  ): void => {
+    const scope = `operation ${index}`;
+    const changeReports = addScopeChanges(opChanges, scope, index);
+    const eventReports = opEvents.map((event) => describeContractEvent(event, scope, null));
+    events.push(...eventReports);
+    operations.push({ index, changes: changeReports, events: eventReports });
+  };
+
+  switch (meta.type) {
+    case 'operations':
+      meta.operations.forEach((operation, index) => addOperation(index, operation.changes));
+      break;
+    case 'v1':
+      addScopeChanges(meta.v1.txChanges, 'txChanges');
+      meta.v1.operations.forEach((operation, index) => addOperation(index, operation.changes));
+      break;
+    case 'v2':
+      addScopeChanges(meta.v2.txChangesBefore, 'txChangesBefore');
+      meta.v2.operations.forEach((operation, index) => addOperation(index, operation.changes));
+      addScopeChanges(meta.v2.txChangesAfter, 'txChangesAfter');
+      break;
+    case 'v3': {
+      addScopeChanges(meta.v3.txChangesBefore, 'txChangesBefore');
+      meta.v3.operations.forEach((operation, index) => addOperation(index, operation.changes));
+      addScopeChanges(meta.v3.txChangesAfter, 'txChangesAfter');
+      const soroban = meta.v3.sorobanMeta;
+      if (soroban) {
+        returnValue = safeDecodeScVal(soroban.returnValue);
+        returnValueXdr = soroban.returnValue.toXDR('base64');
+        events.push(
+          ...soroban.events.map((event) => describeContractEvent(event, 'sorobanMeta', null)),
+        );
+        diagnosticEvents = soroban.diagnosticEvents.map((event) => describeDiagnosticEvent(event));
+      }
+      break;
+    }
+    case 'v4': {
+      addScopeChanges(meta.v4.txChangesBefore, 'txChangesBefore');
+      meta.v4.operations.forEach((operation, index) =>
+        addOperation(index, operation.changes, operation.events),
+      );
+      addScopeChanges(meta.v4.txChangesAfter, 'txChangesAfter');
+      const soroban = meta.v4.sorobanMeta;
+      if (soroban?.returnValue) {
+        returnValue = safeDecodeScVal(soroban.returnValue);
+        returnValueXdr = soroban.returnValue.toXDR('base64');
+      }
+      events.push(
+        ...meta.v4.events.map((txEvent) =>
+          describeContractEvent(txEvent.event, 'transaction', txEvent.stage.name),
+        ),
+      );
+      diagnosticEvents = meta.v4.diagnosticEvents.map((event) => describeDiagnosticEvent(event));
+      break;
+    }
+  }
+
+  const grouped: Record<LedgerChangeKind, LedgerChangeReport[]> = {
+    created: [],
+    updated: [],
+    removed: [],
+    state: [],
+    restored: [],
+  };
+  for (const change of changes) {
+    grouped[change.type].push(change);
+  }
+  const summary: MetaChangesSummary = {
+    total: changes.length,
+    created: grouped.created.length,
+    updated: grouped.updated.length,
+    removed: grouped.removed.length,
+    state: grouped.state.length,
+    restored: grouped.restored.length,
+  };
+
+  return {
+    metaVersion: meta.type,
+    operationCount: operations.length,
+    changes: { summary, ...grouped },
+    operations,
+    returnValue,
+    returnValueXdr,
+    events,
+    diagnosticEvents,
+  };
+}
+
+function operationResultCode(tr: xdr.OperationResultTr): string {
+  const field = OPERATION_RESULT_FIELDS[tr.type] ?? `${tr.type}Result`;
+  const result = (tr as unknown as Record<string, { type: string }>)[field];
+  return result.type;
+}
+
+function describeOperationResult(
+  result: xdr.OperationResult,
+  index: number,
+): OperationResultReport {
+  if (result.type !== 'opInner') {
+    return {
+      index,
+      code: result.type,
+      operationType: null,
+      resultCode: result.type,
+      success: false,
+      details: null,
+    };
+  }
+  const tr = result.tr;
+  const resultCode = operationResultCode(tr);
+  return {
+    index,
+    code: result.type,
+    operationType: tr.type,
+    resultCode,
+    success: resultCode.endsWith('Success'),
+    details: tr.toJson(),
+  };
+}
+
+function describeOperationResults(
+  results: readonly xdr.OperationResult[],
+): OperationResultReport[] {
+  return results.map((result, index) => describeOperationResult(result, index));
+}
+
+function resultOperations(result: unknown): readonly xdr.OperationResult[] {
+  const container = result as { results?: readonly xdr.OperationResult[] };
+  return container.results ?? [];
+}
+
+function decodeInnerResult(pair: xdr.InnerTransactionResultPair): InnerTransactionResultReport {
+  const result = pair.result.result;
+  return {
+    transactionHash: pair.transactionHash.toXDR('hex'),
+    feeChargedStroops: pair.result.feeCharged.toString(),
+    transactionCode: result.type,
+    operationResults: describeOperationResults(resultOperations(result)),
+  };
+}
+
+/** Decode a TransactionResult XDR into fee, status, and per-operation result codes. */
+export function decodeTransactionResult(
+  transactionResult: xdr.TransactionResult,
+): TransactionResultReport {
+  const result = transactionResult.result;
+  const isFeeBump =
+    result.type === 'txFeeBumpInnerSuccess' || result.type === 'txFeeBumpInnerFailed';
+  const inner = isFeeBump ? decodeInnerResult(result.innerResultPair) : null;
+  return {
+    feeChargedStroops: transactionResult.feeCharged.toString(),
+    transactionCode: result.type,
+    success: result.type === 'txSuccess' || result.type === 'txFeeBumpInnerSuccess',
+    operationResults: describeOperationResults(resultOperations(result)),
+    inner,
+  };
+}
+
+function formatInlineValue(value: unknown): string {
+  if (value === undefined || value === null) return 'void';
+  if (typeof value === 'bigint') return value.toString();
+  if (value instanceof Uint8Array || Buffer.isBuffer(value)) {
+    return `0x${Buffer.from(value).toString('hex')}`;
+  }
+  if (typeof value === 'string') return value;
+  return formatJsonSafe(value, 0);
+}
+
+type RenderTable = (head: string[], rows: string[][]) => string;
+
+function renderOperationResultsTable(
+  results: readonly OperationResultReport[],
+  renderTable: RenderTable,
+): string {
+  return renderTable(
+    ['#', 'Operation', 'Result', 'Success'],
+    results.map((entry) => [
+      String(entry.index),
+      entry.operationType ?? '-',
+      entry.resultCode,
+      entry.success ? 'yes' : 'no',
+    ]),
+  );
+}
+
+function formatMetaReport(meta: MetaReport, renderTable: RenderTable): string {
+  const lines: string[] = [
+    `TransactionMeta (${meta.metaVersion})`,
+    `Operations: ${meta.operationCount}`,
+  ];
+  const summary = meta.changes.summary;
+  lines.push(
+    `Ledger changes: ${summary.total} total (created ${summary.created}, updated ${summary.updated}, removed ${summary.removed}, state ${summary.state}, restored ${summary.restored})`,
+  );
+  const changeRows: string[][] = [];
+  for (const entry of [
+    ...meta.changes.created,
+    ...meta.changes.updated,
+    ...meta.changes.removed,
+    ...meta.changes.state,
+    ...meta.changes.restored,
+  ]) {
+    changeRows.push([
+      entry.scope,
+      entry.type,
+      entry.entryType,
+      entry.lastModifiedLedgerSeq === null ? '-' : String(entry.lastModifiedLedgerSeq),
+    ]);
+  }
+  if (changeRows.length > 0) {
+    lines.push('');
+    lines.push(renderTable(['Scope', 'Change', 'Entry type', 'Ledger'], changeRows));
+  }
+  if (meta.returnValueXdr !== null) {
+    lines.push('');
+    lines.push(`Return value: ${formatInlineValue(meta.returnValue)}`);
+    lines.push(`Return value XDR: ${meta.returnValueXdr}`);
+  }
+  lines.push(`Contract events: ${meta.events.length}`);
+  if (meta.events.length > 0) {
+    lines.push(
+      renderTable(
+        ['Scope', 'Stage', 'Type', 'Contract', 'Topics', 'Data'],
+        meta.events.map((event) => [
+          event.scope,
+          event.stage ?? '-',
+          event.type,
+          event.contractId ?? '-',
+          event.topics.map((topic) => formatInlineValue(topic)).join(', '),
+          formatInlineValue(event.data),
+        ]),
+      ),
+    );
+  }
+  lines.push(`Diagnostic events: ${meta.diagnosticEvents.length}`);
+  if (meta.diagnosticEvents.length > 0) {
+    lines.push(
+      renderTable(
+        ['Type', 'Contract', 'Successful call', 'Topics', 'Data'],
+        meta.diagnosticEvents.map((event) => [
+          event.type,
+          event.contractId ?? '-',
+          event.inSuccessfulContractCall ? 'yes' : 'no',
+          event.topics.map((topic) => formatInlineValue(topic)).join(', '),
+          formatInlineValue(event.data),
+        ]),
+      ),
+    );
+  }
+  return lines.join('\n');
+}
+
+function formatResultReport(result: TransactionResultReport, renderTable: RenderTable): string {
+  const lines: string[] = [
+    'TransactionResult',
+    `Transaction code: ${result.transactionCode} (${result.success ? 'success' : 'failed'})`,
+    `Fee charged: ${result.feeChargedStroops} stroops`,
+    `Operation results: ${result.operationResults.length}`,
+  ];
+  if (result.operationResults.length > 0) {
+    lines.push(renderOperationResultsTable(result.operationResults, renderTable));
+  }
+  if (result.inner) {
+    lines.push('');
+    lines.push('Inner transaction result:');
+    lines.push(`  Transaction hash: ${result.inner.transactionHash}`);
+    lines.push(`  Transaction code: ${result.inner.transactionCode}`);
+    lines.push(`  Fee charged: ${result.inner.feeChargedStroops} stroops`);
+    lines.push(`  Operation results: ${result.inner.operationResults.length}`);
+    if (result.inner.operationResults.length > 0) {
+      lines.push(renderOperationResultsTable(result.inner.operationResults, renderTable));
+    }
+  }
+  return lines.join('\n');
+}
+
+export interface InspectMetaOptions {
+  result?: string;
+  json?: boolean;
+}
+
+export async function runInspectMeta(
+  xdrArg: string | undefined,
+  options: InspectMetaOptions,
+): Promise<void> {
+  try {
+    if (xdrArg === undefined && options.result === undefined) {
+      throw new InputError('Provide a TransactionMeta XDR string or --result <resultXdr>.');
+    }
+    const report: InspectMetaReport = { meta: null, result: null };
+    if (xdrArg !== undefined) {
+      const meta = xdr.TransactionMeta.fromXDR(xdrArg.trim(), 'base64');
+      report.meta = decodeTransactionMeta(meta);
+    }
+    if (options.result !== undefined) {
+      const result = xdr.TransactionResult.fromXDR(options.result.trim(), 'base64');
+      report.result = decodeTransactionResult(result);
+    }
+
+    if (options.json) {
+      logSafe(formatJsonSafe(report));
+    } else {
+      // Loaded here so the other `xdr` subcommands never load cli-table3.
+      const { renderTable } = await import('../ui/table.js');
+      if (report.meta) {
+        console.log(formatMetaReport(report.meta, renderTable));
+      }
+      if (report.result) {
+        console.log(formatResultReport(report.result, renderTable));
+      }
+    }
+  } catch (error: unknown) {
+    process.exitCode = 1;
+    const message = formatRedactedError(error);
+    if (options.json) {
+      errorSafe(JSON.stringify(sanitizeError({ error: message })));
+    } else {
+      errorSafe('❌ XDR validation error:', message);
+      errorSafe('❌ XDR inspect-meta error:', message);
+    }
+  }
+}
+
 export class FeeBumpError extends Error {
   constructor(message: string) {
     super(message);
@@ -593,4 +1702,213 @@ export function runFeeBump(innerXdr: string, options: FeeBumpOptions, command: C
       errorSafe('❌ Fee-bump error:', message);
     }
   }
+}
+
+export interface HashOptions {
+  network: string;
+  networkPassphrase?: string;
+  signatureBase?: boolean;
+  json?: boolean;
+}
+
+export async function runHashXdr(xdrArg: string | undefined, options: HashOptions): Promise<void> {
+  let xdrInput: string;
+  try {
+    xdrInput = await readTextInput({ positional: xdrArg });
+  } catch (error: unknown) {
+    errorSafe('❌ Input error:', formatRedactedError(error));
+    process.exitCode = 1;
+    return;
+  }
+
+  try {
+    const network = resolveNetwork(options.network);
+    const networkPassphrase = options.networkPassphrase ?? network.networkPassphrase;
+    if (networkPassphrase.length === 0) {
+      throw new Error('Network passphrase must not be empty.');
+    }
+
+    const transaction = TransactionBuilder.fromXDR(xdrInput, networkPassphrase);
+    const hashBytes = transaction.hash();
+    const result = {
+      hash: Buffer.from(hashBytes).toString('hex'),
+      preAuthTxSigner: StrKey.encodePreAuthTx(hashBytes),
+      ...(options.signatureBase
+        ? { signatureBase: Buffer.from(transaction.signatureBase()).toString('hex') }
+        : {}),
+    };
+
+    if (options.json) {
+      logSafe(JSON.stringify(result));
+      return;
+    }
+
+    logSafe('Transaction hash: ' + result.hash);
+    logSafe('Pre-auth transaction signer: ' + result.preAuthTxSigner);
+    if (result.signatureBase !== undefined) {
+      logSafe('Signature base: ' + result.signatureBase);
+    }
+  } catch (error: unknown) {
+    errorSafe('Failed to compute transaction hash:', formatRedactedError(error));
+    process.exitCode = 1;
+  }
+}
+
+export interface Sep7Options {
+  fromXdr?: string;
+  parse?: string;
+  callback?: string;
+  msg?: string;
+  originDomain?: string;
+  networkPassphrase?: string;
+  signingKeyFile?: string;
+  verifyKey?: string;
+  json?: boolean;
+}
+
+async function renderSep7Table(
+  result: ReturnType<typeof buildSep7TransactionUri> | ReturnType<typeof parseSep7Uri>,
+): Promise<string> {
+  // Loaded here so the other `xdr` subcommands never load cli-table3.
+  const { default: Table } = await import('cli-table3');
+  const table = new Table({ head: ['Field', 'Value'], style: { head: ['cyan'] } });
+  table.push(
+    ['Operation', result.operation],
+    ['URI', result.uri],
+    ['Parameters', JSON.stringify(result.parameters)],
+  );
+  if (result.transaction !== null) {
+    table.push(
+      ['Embedded XDR type', result.transaction.type],
+      ['Transaction hash', result.transaction.hash],
+      ['Source', result.transaction.source],
+      ['Sequence', result.transaction.sequence],
+      ['Fee (stroops)', result.transaction.fee],
+      [
+        'Operations',
+        result.transaction.operationCount + ': ' + result.transaction.operationTypes.join(', '),
+      ],
+    );
+  }
+  if (result.signature !== null) {
+    table.push(
+      ['Signature present', String(result.signature.present)],
+      [
+        'Signature verified',
+        result.signature.verified === null ? 'not checked' : String(result.signature.verified),
+      ],
+      ['Signing public key', result.signature.publicKey ?? 'not supplied'],
+    );
+  }
+  if (result.warnings.length > 0) {
+    table.push(['Warnings', result.warnings.join('\n')]);
+  }
+  return table.toString();
+}
+
+export async function runSep7Xdr(options: Sep7Options): Promise<void> {
+  try {
+    if ((options.fromXdr === undefined) === (options.parse === undefined)) {
+      throw new Error('Provide exactly one of --from-xdr or --parse.');
+    }
+
+    let result: ReturnType<typeof buildSep7TransactionUri> | ReturnType<typeof parseSep7Uri>;
+    if (options.fromXdr !== undefined) {
+      if (options.verifyKey !== undefined) {
+        throw new Error('--verify-key can only be used with --parse.');
+      }
+
+      const environmentSecret = process.env.LOOM_SEP7_SIGNING_SECRET;
+      if (options.signingKeyFile !== undefined && environmentSecret !== undefined) {
+        throw new Error('Use either --signing-key-file or LOOM_SEP7_SIGNING_SECRET, not both.');
+      }
+      let signingSecret: string | undefined;
+      if (options.signingKeyFile !== undefined) {
+        signingSecret = (await readFile(options.signingKeyFile, 'utf8')).trim();
+        if (!signingSecret) throw new Error('Signing key file is empty.');
+      } else if (environmentSecret !== undefined) {
+        signingSecret = environmentSecret.trim();
+        if (!signingSecret) throw new Error('LOOM_SEP7_SIGNING_SECRET is empty.');
+      }
+
+      if (options.originDomain !== undefined && signingSecret === undefined) {
+        throw new Error('Signed URIs require a key file or LOOM_SEP7_SIGNING_SECRET.');
+      }
+      if (signingSecret !== undefined && options.originDomain === undefined) {
+        throw new Error('A signing key requires --origin-domain.');
+      }
+
+      result = buildSep7TransactionUri(options.fromXdr, {
+        callback: options.callback,
+        msg: options.msg,
+        originDomain: options.originDomain,
+        networkPassphrase: options.networkPassphrase,
+        signingSecret,
+      });
+    } else {
+      if (
+        options.callback !== undefined ||
+        options.msg !== undefined ||
+        options.originDomain !== undefined ||
+        options.networkPassphrase !== undefined ||
+        options.signingKeyFile !== undefined
+      ) {
+        throw new Error('Generation options can only be used with --from-xdr.');
+      }
+      result = parseSep7Uri(options.parse!, { verifyPublicKey: options.verifyKey });
+    }
+
+    if (options.json) {
+      logSafe(JSON.stringify(result));
+    } else {
+      logSafe(await renderSep7Table(result));
+    }
+  } catch (error: unknown) {
+    const message = formatRedactedError(error);
+    const inputError = message === 'Provide exactly one of --from-xdr or --parse.';
+    errorSafe(inputError ? '❌ SEP-0007 input error:' : 'Failed to process SEP-0007 URI:', message);
+    process.exitCode = 1;
+  }
+}
+
+export interface DiffCommandOptions {
+  json?: boolean;
+  ignoreSignatures?: boolean;
+  exitCode?: boolean;
+}
+
+function formatDiffValue(value: JsonValue | undefined): string {
+  return JSON.stringify(value);
+}
+
+function formatDiffEntry(entry: DiffEntry): string {
+  const path = entry.path === '' ? '(root)' : entry.path;
+  const flag = entry.risk === undefined ? '  ' : '⚠ ';
+  const tag = entry.risk === undefined ? '' : ` [HIGH-RISK: ${entry.risk}]`;
+  if (entry.kind === 'added') return `${flag}+ ${path}: ${formatDiffValue(entry.after)}${tag}`;
+  if (entry.kind === 'removed') return `${flag}- ${path}: ${formatDiffValue(entry.before)}${tag}`;
+  return `${flag}~ ${path}: ${formatDiffValue(entry.before)} -> ${formatDiffValue(entry.after)}${tag}`;
+}
+
+export function runDiffXdr(xdrA: string, xdrB: string, options: DiffCommandOptions): void {
+  let result: DiffResult;
+  try {
+    result = diffEnvelopes(xdrA, xdrB, { ignoreSignatures: options.ignoreSignatures });
+  } catch (error: unknown) {
+    const message = redactSecrets(error instanceof Error ? error.message : String(error));
+    errorSafe('Failed to decode XDR as TransactionEnvelope:', message);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (options.json) {
+    logSafe(JSON.stringify(result));
+  } else if (result.identical) {
+    logSafe('No differences found.');
+  } else {
+    logSafe(`${result.differences.length} difference(s) found:`);
+    for (const entry of result.differences) logSafe(formatDiffEntry(entry));
+  }
+
+  if (options.exitCode && !result.identical) process.exitCode = 1;
 }

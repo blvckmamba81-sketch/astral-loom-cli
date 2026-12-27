@@ -12,20 +12,34 @@ Astral Loom CLI - Command-line tools for Stellar & Soroban developers
 - [loom](#loom)
   - [loom account](#loom-account)
     - [loom account create](#loom-account-create)
+    - [loom account data](#loom-account-data)
+    - [loom account flags](#loom-account-flags)
     - [loom account generate](#loom-account-generate)
+    - [loom account inspect](#loom-account-inspect)
+    - [loom account merge](#loom-account-merge)
     - [loom account multisig-setup](#loom-account-multisig-setup)
+    - [loom account resolve](#loom-account-resolve)
+    - [loom account sponsor](#loom-account-sponsor)
     - [loom account vanity](#loom-account-vanity)
   - [loom airgap](#loom-airgap)
     - [loom airgap export](#loom-airgap-export)
     - [loom airgap import](#loom-airgap-import)
     - [loom airgap inspect](#loom-airgap-inspect)
     - [loom airgap sign](#loom-airgap-sign)
+  - [loom alias](#loom-alias)
+    - [loom alias get](#loom-alias-get)
+    - [loom alias list](#loom-alias-list)
+    - [loom alias remove](#loom-alias-remove)
+    - [loom alias set](#loom-alias-set)
+  - [loom asset](#loom-asset)
+    - [loom asset info](#loom-asset-info)
   - [loom balance](#loom-balance)
   - [loom config](#loom-config)
     - [loom config get](#loom-config-get)
     - [loom config list](#loom-config-list)
     - [loom config set](#loom-config-set)
     - [loom config unset](#loom-config-unset)
+    - [loom config where](#loom-config-where)
   - [loom contract](#loom-contract)
     - [loom contract footprint-analyze](#loom-contract-footprint-analyze)
     - [loom contract state-diff](#loom-contract-state-diff)
@@ -36,14 +50,32 @@ Astral Loom CLI - Command-line tools for Stellar & Soroban developers
     - [loom keys add](#loom-keys-add)
     - [loom keys address](#loom-keys-address)
     - [loom keys generate](#loom-keys-generate)
+    - [loom keys generate-hd](#loom-keys-generate-hd)
+    - [loom keys import-mnemonic](#loom-keys-import-mnemonic)
     - [loom keys list](#loom-keys-list)
     - [loom keys remove](#loom-keys-remove)
+    - [loom keys rotate-password](#loom-keys-rotate-password)
+    - [loom keys sign-message](#loom-keys-sign-message)
+    - [loom keys verify-message](#loom-keys-verify-message)
+  - [loom ledger](#loom-ledger)
+    - [loom ledger info](#loom-ledger-info)
+    - [loom ledger watch](#loom-ledger-watch)
   - [loom local](#loom-local)
     - [loom local config](#loom-local-config)
     - [loom local fund](#loom-local-fund)
     - [loom local status](#loom-local-status)
+  - [loom monitor](#loom-monitor)
+    - [loom monitor address](#loom-monitor-address)
+  - [loom network-benchmark](#loom-network-benchmark)
   - [loom repl](#loom-repl)
+  - [loom rpc-health](#loom-rpc-health)
   - [loom self-check](#loom-self-check)
+  - [loom sep10](#loom-sep10)
+    - [loom sep10 auth](#loom-sep10-auth)
+  - [loom snapshot](#loom-snapshot)
+    - [loom snapshot diff](#loom-snapshot-diff)
+  - [loom soroban](#loom-soroban)
+    - [loom soroban extend-ttl](#loom-soroban-extend-ttl)
   - [loom soroban-bindings](#loom-soroban-bindings)
   - [loom soroban-budget](#loom-soroban-budget)
   - [loom soroban-deploy](#loom-soroban-deploy)
@@ -55,20 +87,32 @@ Astral Loom CLI - Command-line tools for Stellar & Soroban developers
   - [loom soroban-storage](#loom-soroban-storage)
   - [loom soroban-tx-status](#loom-soroban-tx-status)
   - [loom soroban-verify-wasm](#loom-soroban-verify-wasm)
+  - [loom stream](#loom-stream)
+    - [loom stream events](#loom-stream-events)
+    - [loom stream payments](#loom-stream-payments)
   - [loom submit](#loom-submit)
   - [loom tx](#loom-tx)
+    - [loom tx batch-payment](#loom-tx-batch-payment)
+    - [loom tx build-payment](#loom-tx-build-payment)
     - [loom tx claimable-claim](#loom-tx-claimable-claim)
     - [loom tx claimable-create](#loom-tx-claimable-create)
     - [loom tx clawback](#loom-tx-clawback)
     - [loom tx history](#loom-tx-history)
     - [loom tx path-payment](#loom-tx-path-payment)
+    - [loom tx preconditions](#loom-tx-preconditions)
     - [loom tx simulate-batch](#loom-tx-simulate-batch)
     - [loom tx trustline](#loom-tx-trustline)
     - [loom tx watch-submit](#loom-tx-watch-submit)
   - [loom xdr](#loom-xdr)
     - [loom xdr decode](#loom-xdr-decode)
+    - [loom xdr diff](#loom-xdr-diff)
     - [loom xdr encode](#loom-xdr-encode)
     - [loom xdr fee-bump](#loom-xdr-fee-bump)
+    - [loom xdr validate](#loom-xdr-validate)
+    - [loom xdr hash](#loom-xdr-hash)
+    - [loom xdr inspect-meta](#loom-xdr-inspect-meta)
+    - [loom xdr sep7](#loom-xdr-sep7)
+    - [loom xdr stream](#loom-xdr-stream)
     - [loom xdr verify-sig](#loom-xdr-verify-sig)
 
 ## loom
@@ -97,15 +141,24 @@ loom --help
 
 - [`loom account`](#loom-account) — Manage Stellar accounts
 - [`loom airgap`](#loom-airgap) — Air-gapped offline signing bundles (export, inspect, sign, import)
+- [`loom alias`](#loom-alias) — Manage address book and contract aliases (@name)
+- [`loom asset`](#loom-asset) — Inspect Stellar assets
 - [`loom balance`](#loom-balance) — Check account balances and trustlines
 - [`loom config`](#loom-config) — Manage loom CLI configuration
 - [`loom contract`](#loom-contract) — Inspect and trace Soroban smart contracts
 - [`loom contract-batch`](#loom-contract-batch) — Run bounded parallel read-only Soroban contract simulations from a JSON manifest
 - [`loom help-export`](#loom-help-export) — Export offline Markdown or troff man-page documentation for all CLI commands
 - [`loom keys`](#loom-keys) — Manage named Stellar keys in the encrypted local keystore (~/.loom/keys)
+- [`loom ledger`](#loom-ledger) — Inspect ledger metrics or tail live ledger closes from Horizon
 - [`loom local`](#loom-local) — Work with a local Stellar Quickstart standalone Docker environment
+- [`loom monitor`](#loom-monitor) — Alert on account balances and low reserves
+- [`loom network-benchmark`](#loom-network-benchmark) — Benchmark Stellar Horizon and Soroban RPC endpoints
 - [`loom repl`](#loom-repl) — Start an interactive session that keeps network, aliases and $last between commands
+- [`loom rpc-health`](#loom-rpc-health) — Check Horizon and Soroban RPC health
 - [`loom self-check`](#loom-self-check) — Check that the CLI, its Stellar SDK and Node.js versions match, and that the target Horizon and Soroban RPC protocol is one the SDK can decode
+- [`loom sep10`](#loom-sep10) — Run SEP-10 Stellar Web Authentication flows
+- [`loom snapshot`](#loom-snapshot) — Export complete Horizon account and Soroban contract state to JSON
+- [`loom soroban`](#loom-soroban) — Soroban smart contract lifecycle utilities
 - [`loom soroban-bindings`](#loom-soroban-bindings) — Generate typed TypeScript client bindings from a Soroban contract spec
 - [`loom soroban-budget`](#loom-soroban-budget) — Profile CPU, memory, footprint, events, and fees for a Soroban invocation
 - [`loom soroban-deploy`](#loom-soroban-deploy) — Deploy a Soroban smart contract from a compiled .wasm artifact
@@ -117,6 +170,7 @@ loom --help
 - [`loom soroban-storage`](#loom-soroban-storage) — Read a Soroban contract instance, persistent, or temporary storage entry
 - [`loom soroban-tx-status`](#loom-soroban-tx-status) — Poll and decode a Soroban RPC transaction receipt by hash
 - [`loom soroban-verify-wasm`](#loom-soroban-verify-wasm) — Verify that a deployed Soroban contract runs the exact bytecode of a local .wasm file
+- [`loom stream`](#loom-stream) — Tail live Stellar and Soroban activity from the terminal
 - [`loom submit`](#loom-submit) — Submit a signed transaction envelope (XDR) to the network
 - [`loom tx`](#loom-tx) — Transaction utilities and workflows
 - [`loom xdr`](#loom-xdr) — Utilities for working with XDR
@@ -124,6 +178,8 @@ loom --help
 ### loom account
 
 Manage Stellar accounts
+
+**Aliases:** `acc`
 
 **Usage**
 
@@ -140,8 +196,14 @@ loom account --help
 **Subcommands**
 
 - [`loom account create`](#loom-account-create) — Create and fund a new testnet or futurenet account via Friendbot
+- [`loom account data`](#loom-account-data) — Inspect, set, or delete account ManageData entries
+- [`loom account flags`](#loom-account-flags) — Inspect or configure account authorization flags
 - [`loom account generate`](#loom-account-generate) — Generate a new Stellar Ed25519 keypair locally (offline)
+- [`loom account inspect`](#loom-account-inspect) — Inspect a Stellar account: sequence, reserve math, thresholds, flags, signers, and data entries
+- [`loom account merge`](#loom-account-merge) — Merge a Stellar source account into a destination account after preflight checks
 - [`loom account multisig-setup`](#loom-account-multisig-setup) — Build and audit an atomic multi-sig setOptions transaction with lockout detection
+- [`loom account resolve`](#loom-account-resolve) — Resolve an @alias or pass through a Stellar address
+- [`loom account sponsor`](#loom-account-sponsor) — Build a sandwiched reserve-sponsorship transaction
 - [`loom account vanity`](#loom-account-vanity) — Search offline for a keypair whose public key has a chosen prefix or suffix
 
 #### loom account create
@@ -168,6 +230,78 @@ loom account create
 loom account create --help
 ```
 
+#### loom account data
+
+Inspect, set, or delete account ManageData entries
+
+**Usage**
+
+```sh
+loom account data [options] <publicKey>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<publicKey>` | Yes | Account public key | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--set <entry...>` | Set data entry as key=value | `[]` |
+| `--delete <key...>` | Delete data entry by key | `[]` |
+| `--base64` | Treat --set values as base64 | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--fee <stroops>` | Transaction fee in stroops | `100` |
+| `--timeout <seconds>` | Transaction timeout in seconds | `30` |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom account data <publicKey>
+loom account data <publicKey> --json
+loom account data --help
+```
+
+#### loom account flags
+
+Inspect or configure account authorization flags
+
+**Usage**
+
+```sh
+loom account flags [options] <publicKey>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<publicKey>` | Yes | Account public key | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--set <flag...>` | Flags to set | `[]` |
+| `--clear <flag...>` | Flags to clear | `[]` |
+| `--confirm-immutable` | Confirm setting AUTH_IMMUTABLE | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--fee <stroops>` | Transaction fee in stroops | `100` |
+| `--timeout <seconds>` | Transaction timeout in seconds | `30` |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom account flags <publicKey>
+loom account flags <publicKey> --json
+loom account flags --help
+```
+
 #### loom account generate
 
 Generate a new Stellar Ed25519 keypair locally (offline)
@@ -191,6 +325,72 @@ loom account generate [options]
 loom account generate
 loom account generate --json
 loom account generate --help
+```
+
+#### loom account inspect
+
+Inspect a Stellar account: sequence, reserve math, thresholds, flags, signers, and data entries
+
+**Usage**
+
+```sh
+loom account inspect [options] <publicKey>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<publicKey>` | Yes | Public key (G...) of the account to inspect | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--json` | Output the inspection report as JSON | — |
+
+**Examples**
+
+```sh
+loom account inspect <publicKey>
+loom account inspect <publicKey> --json
+loom account inspect --help
+```
+
+#### loom account merge
+
+Merge a Stellar source account into a destination account after preflight checks
+
+**Usage**
+
+```sh
+loom account merge [options] <sourcePublicKey> <destinationPublicKey>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<sourcePublicKey>` | Yes | Source account public key to merge | — |
+| `<destinationPublicKey>` | Yes | Destination account public key to merge into | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--fee <stroops>` | Transaction fee in stroops | `100` |
+| `--timeout <seconds>` | Transaction timeout in seconds | `30` |
+| `--memo <text>` | Attach a text memo (max 28 bytes) | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom account merge <sourcePublicKey> <destinationPublicKey>
+loom account merge <sourcePublicKey> <destinationPublicKey> --json
+loom account merge --help
 ```
 
 #### loom account multisig-setup
@@ -232,6 +432,71 @@ loom account multisig-setup [options] <sourcePublicKey>
 loom account multisig-setup <sourcePublicKey>
 loom account multisig-setup <sourcePublicKey> --json
 loom account multisig-setup --help
+```
+
+#### loom account resolve
+
+Resolve an @alias or pass through a Stellar address
+
+**Usage**
+
+```sh
+loom account resolve [options] <addressOrAlias>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<addressOrAlias>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network scope for alias lookup | `testnet` |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom account resolve <addressOrAlias>
+loom account resolve <addressOrAlias> --json
+loom account resolve --help
+```
+
+#### loom account sponsor
+
+Build a sandwiched reserve-sponsorship transaction
+
+**Usage**
+
+```sh
+loom account sponsor [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--sponsor <publicKey>` | Sponsor account public key (G...) | — |
+| `--sponsored <publicKey>` | Sponsored account public key (G...) | — |
+| `--create-account` | Sponsor creation of the sponsored account | — |
+| `--trustline <asset>` | Sponsor a trustline (CODE:ISSUER) | — |
+| `--starting-balance <amount>` | Starting balance for create-account | `1` |
+| `--limit <amount>` | Trustline limit | `922337203685.4775807` |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--fee <stroops>` | Transaction fee in stroops | `100` |
+| `--timeout <seconds>` | Transaction timeout in seconds | `30` |
+| `--memo <text>` | Attach a text memo (max 28 bytes) | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom account sponsor
+loom account sponsor --json
+loom account sponsor --help
 ```
 
 #### loom account vanity
@@ -421,9 +686,205 @@ loom airgap sign
 loom airgap sign --help
 ```
 
+### loom alias
+
+Manage address book and contract aliases (@name)
+
+**Usage**
+
+```sh
+loom alias [options] [command]
+```
+
+**Examples**
+
+```sh
+loom alias --help
+```
+
+**Subcommands**
+
+- [`loom alias get`](#loom-alias-get) — Look up a saved alias
+- [`loom alias list`](#loom-alias-list) — List all saved aliases
+- [`loom alias remove`](#loom-alias-remove) — Remove a saved alias
+- [`loom alias set`](#loom-alias-set) — Save an alias for a Stellar account (G...), contract (C...), or muxed address (M...)
+
+#### loom alias get
+
+Look up a saved alias
+
+**Usage**
+
+```sh
+loom alias get [options] <name>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<name>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Optional network scope to check before global | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom alias get <name>
+loom alias get <name> --json
+loom alias get --help
+```
+
+#### loom alias list
+
+List all saved aliases
+
+**Usage**
+
+```sh
+loom alias list [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Filter aliases by network scope | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom alias list
+loom alias list --json
+loom alias list --help
+```
+
+#### loom alias remove
+
+Remove a saved alias
+
+**Usage**
+
+```sh
+loom alias remove [options] <name>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<name>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Optional network scope to remove from | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom alias remove <name>
+loom alias remove <name> --json
+loom alias remove --help
+```
+
+#### loom alias set
+
+Save an alias for a Stellar account (G...), contract (C...), or muxed address (M...)
+
+**Usage**
+
+```sh
+loom alias set [options] <name> <address>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<name>` | Yes | — | — |
+| `<address>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Optional network scope (testnet, mainnet, futurenet) | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom alias set <name> <address>
+loom alias set <name> <address> --json
+loom alias set --help
+```
+
+### loom asset
+
+Inspect Stellar assets
+
+**Usage**
+
+```sh
+loom asset [options] [command]
+```
+
+**Examples**
+
+```sh
+loom asset --help
+```
+
+**Subcommands**
+
+- [`loom asset info`](#loom-asset-info) — Combine Horizon asset metrics with SEP-0001 stellar.toml metadata
+
+#### loom asset info
+
+Combine Horizon asset metrics with SEP-0001 stellar.toml metadata
+
+**Usage**
+
+```sh
+loom asset info [options] <CODE:ISSUER>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<CODE:ISSUER>` | Yes | Issued asset in CODE:ISSUER format | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--no-toml` | Do not fetch stellar.toml metadata | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom asset info <CODE:ISSUER>
+loom asset info <CODE:ISSUER> --json
+loom asset info --help
+```
+
 ### loom balance
 
 Check account balances and trustlines
+
+**Aliases:** `bal`
 
 **Usage**
 
@@ -442,6 +903,9 @@ loom balance [options] <publicKey>
 | Option | Description | Default |
 | --- | --- | --- |
 | `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--all-networks` | Query testnet, mainnet, and futurenet in parallel and compare the results | — |
+| `--horizon-url <url>` | Custom Horizon endpoint URL | — |
+| `--allow-http` | Allow http://localhost endpoints for local development | — |
 | `--json` | Output result as JSON, with error hints under a hint field | — |
 
 **Examples**
@@ -455,6 +919,8 @@ loom balance --help
 ### loom config
 
 Manage loom CLI configuration
+
+**Aliases:** `cfg`
 
 **Usage**
 
@@ -474,6 +940,7 @@ loom config --help
 - [`loom config list`](#loom-config-list) — List all configuration values
 - [`loom config set`](#loom-config-set) — Set a configuration value (e.g., config set network testnet)
 - [`loom config unset`](#loom-config-unset) — Remove a configuration value
+- [`loom config where`](#loom-config-where) — Show the effective value and source (cli, env, project, global, default) of every setting
 
 #### loom config get
 
@@ -508,10 +975,22 @@ List all configuration values
 loom config list [options]
 ```
 
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--sources` | Show the effective value and source of every setting | — |
+| `-n, --network <network>` | Show this network as the command-line value | — |
+| `--rpc-url <url>` | Show this RPC URL as the command-line value | — |
+| `--horizon-url <url>` | Show this Horizon URL as the command-line value | — |
+| `--json` | Output as JSON | — |
+| `--format <format>` | Output format (table, json, csv) | — |
+
 **Examples**
 
 ```sh
 loom config list
+loom config list --json
 loom config list --help
 ```
 
@@ -531,6 +1010,12 @@ loom config set [options] <key> <value>
 | --- | --- | --- | --- |
 | `<key>` | Yes | — | — |
 | `<value>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--allow-http` | Allow http://localhost endpoints for local development | — |
 
 **Examples**
 
@@ -560,6 +1045,34 @@ loom config unset [options] <key>
 ```sh
 loom config unset <key>
 loom config unset --help
+```
+
+#### loom config where
+
+Show the effective value and source (cli, env, project, global, default) of every setting
+
+**Usage**
+
+```sh
+loom config where [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Show this network as the command-line value | — |
+| `--rpc-url <url>` | Show this RPC URL as the command-line value | — |
+| `--horizon-url <url>` | Show this Horizon URL as the command-line value | — |
+| `--json` | Output as JSON | — |
+| `--format <format>` | Output format (table, json, csv) | — |
+
+**Examples**
+
+```sh
+loom config where
+loom config where --json
+loom config where --help
 ```
 
 ### loom contract
@@ -685,6 +1198,7 @@ loom contract trace [options] [contractId] [method] [args...]
 | `--tx-hash <hash>` | Confirmed transaction hash to trace instead of live simulation | — |
 | `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
 | `--rpc-url <url>` | Custom Soroban RPC endpoint URL | — |
+| `--allow-http` | Allow http://localhost endpoints for local development | — |
 | `-s, --source <address>` | Source account address used for live simulation | `GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF` |
 | `--json` | Export the structured call tree as JSON | — |
 
@@ -770,8 +1284,13 @@ loom keys --help
 - [`loom keys add`](#loom-keys-add) — Encrypt an existing secret key under a name
 - [`loom keys address`](#loom-keys-address) — Show the public key for a stored key (never decrypts)
 - [`loom keys generate`](#loom-keys-generate) — Generate a new keypair and store it encrypted under a name
+- [`loom keys generate-hd`](#loom-keys-generate-hd) — Generate an offline BIP-39 mnemonic and preview SEP-0005 accounts
+- [`loom keys import-mnemonic`](#loom-keys-import-mnemonic) — Derive a Stellar key from a BIP-39 mnemonic using SEP-0005
 - [`loom keys list`](#loom-keys-list) — List stored key names and public keys (never decrypts)
 - [`loom keys remove`](#loom-keys-remove) — Delete a stored key
+- [`loom keys rotate-password`](#loom-keys-rotate-password) — Re-encrypt stored key(s) with a new passphrase and fresh salt and IV
+- [`loom keys sign-message`](#loom-keys-sign-message) — Sign a message with a stored key using SEP-0053
+- [`loom keys verify-message`](#loom-keys-verify-message) — Verify a SEP-0053 signed message
 
 #### loom keys add
 
@@ -868,6 +1387,68 @@ loom keys generate <name> --json
 loom keys generate --help
 ```
 
+#### loom keys generate-hd
+
+Generate an offline BIP-39 mnemonic and preview SEP-0005 accounts
+
+**Usage**
+
+```sh
+loom keys generate-hd [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--words <12\|24>` | Mnemonic word count | `12` |
+| `--accounts <count>` | Number of SEP-0005 accounts to preview (1-1000) | `1` |
+| `--reveal-mnemonic` | Print the mnemonic instead of masking it | — |
+| `--json` | Output the mnemonic and derived public keys as JSON | — |
+
+**Examples**
+
+```sh
+loom keys generate-hd
+loom keys generate-hd --json
+loom keys generate-hd --help
+```
+
+#### loom keys import-mnemonic
+
+Derive a Stellar key from a BIP-39 mnemonic using SEP-0005
+
+**Usage**
+
+```sh
+loom keys import-mnemonic [options] <name>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<name>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--index <n>` | Account index for m/44'/148'/<n>' | `0` |
+| `--mnemonic-env <envVar>` | Read the BIP-39 mnemonic from this environment variable | — |
+| `--passphrase-env <envVar>` | Read the optional BIP-39 passphrase from this environment variable | — |
+| `--password-env <envVar>` | Read the keystore passphrase from this environment variable | — |
+| `--dry-run` | Print derived public keys for indices 0..N without storing | — |
+| `--json` | Output the stored key entry as JSON | — |
+
+**Examples**
+
+```sh
+loom keys import-mnemonic <name>
+loom keys import-mnemonic <name> --json
+loom keys import-mnemonic --help
+```
+
 #### loom keys list
 
 List stored key names and public keys (never decrypts)
@@ -920,6 +1501,183 @@ loom keys remove [options] <name>
 loom keys remove <name>
 loom keys remove <name> --json
 loom keys remove --help
+```
+
+#### loom keys rotate-password
+
+Re-encrypt stored key(s) with a new passphrase and fresh salt and IV
+
+**Usage**
+
+```sh
+loom keys rotate-password [options] [name]
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `[name]` | No | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--all` | Rotate every stored key | — |
+| `--old-password-env <envVar>` | Read the current passphrase from this environment variable | — |
+| `--new-password-env <envVar>` | Read the new passphrase from this environment variable | — |
+| `--json` | Output the rotated key entries as JSON | — |
+
+**Examples**
+
+```sh
+loom keys rotate-password
+loom keys rotate-password --json
+loom keys rotate-password --help
+```
+
+#### loom keys sign-message
+
+Sign a message with a stored key using SEP-0053
+
+**Usage**
+
+```sh
+loom keys sign-message [options] [message]
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `[message]` | No | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--key <name>` | Stored key name to sign with | — |
+| `--file <path>` | Read the message bytes from a file | — |
+| `--password-env <envVar>` | Read the passphrase from this environment variable | — |
+| `--json` | Output the signature as JSON | — |
+
+**Examples**
+
+```sh
+loom keys sign-message
+loom keys sign-message --json
+loom keys sign-message --help
+```
+
+#### loom keys verify-message
+
+Verify a SEP-0053 signed message
+
+**Usage**
+
+```sh
+loom keys verify-message [options] <publicKey> <messageOrSignature> [signatureBase64]
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<publicKey>` | Yes | — | — |
+| `<messageOrSignature>` | Yes | — | — |
+| `[signatureBase64]` | No | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--file <path>` | Read the message bytes from a file | — |
+| `--json` | Output the verification result as JSON | — |
+
+**Examples**
+
+```sh
+loom keys verify-message <publicKey> <messageOrSignature>
+loom keys verify-message <publicKey> <messageOrSignature> --json
+loom keys verify-message --help
+```
+
+### loom ledger
+
+Inspect ledger metrics or tail live ledger closes from Horizon
+
+**Usage**
+
+```sh
+loom ledger [options] [command]
+```
+
+**Examples**
+
+```sh
+loom ledger --help
+```
+
+**Subcommands**
+
+- [`loom ledger info`](#loom-ledger-info) — Show metrics for a single ledger
+- [`loom ledger watch`](#loom-ledger-watch) — Stream ledgers as they close, until interrupted
+
+#### loom ledger info
+
+Show metrics for a single ledger
+
+**Usage**
+
+```sh
+loom ledger info [options] [sequence]
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `[sequence]` | No | Ledger sequence to inspect (defaults to the latest ledger) | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--json` | Output the ledger as JSON | — |
+
+**Examples**
+
+```sh
+loom ledger info
+loom ledger info --json
+loom ledger info --help
+```
+
+#### loom ledger watch
+
+Stream ledgers as they close, until interrupted
+
+**Usage**
+
+```sh
+loom ledger watch [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--max-ledgers <n>` | Stop after this many ledgers | — |
+| `--json` | Emit one JSON object per ledger (NDJSON) | — |
+
+**Examples**
+
+```sh
+loom ledger watch
+loom ledger watch --json
+loom ledger watch --help
 ```
 
 ### loom local
@@ -1022,6 +1780,95 @@ loom local status --json
 loom local status --help
 ```
 
+### loom monitor
+
+Alert on account balances and low reserves
+
+**Usage**
+
+```sh
+loom monitor [options] [command]
+```
+
+**Examples**
+
+```sh
+loom monitor --help
+```
+
+**Subcommands**
+
+- [`loom monitor address`](#loom-monitor-address) — Check an account against balance and reserve thresholds (exit 1 on a breach)
+
+#### loom monitor address
+
+Check an account against balance and reserve thresholds (exit 1 on a breach)
+
+**Usage**
+
+```sh
+loom monitor address [options] <publicKey>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<publicKey>` | Yes | Public key (or alias) of the account to monitor | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--min-xlm <amount>` | Alert when the total XLM balance drops below this amount | — |
+| `--min-spendable-xlm <amount>` | Alert when spendable XLM (balance - minimum reserve - selling liabilities) drops below this amount | — |
+| `--asset <CODE:ISSUER>` | Issued asset whose balance to check (with --min-asset) | — |
+| `--min-asset <amount>` | Alert when the --asset balance drops below this amount | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--horizon-url <url>` | Custom Horizon endpoint URL | — |
+| `--allow-http` | Allow http://localhost endpoints for local development | — |
+| `--json` | Output the alert status as compact JSON | — |
+| `--watch` | Keep checking until interrupted (Ctrl+C) | — |
+| `--interval <ms>` | Milliseconds between checks with --watch (minimum 1000) | `30000` |
+| `--format <format>` | Output format (table, json, compact-json, csv, ndjson) | — |
+
+**Examples**
+
+```sh
+loom monitor address <publicKey>
+loom monitor address <publicKey> --json
+loom monitor address --help
+```
+
+### loom network-benchmark
+
+Benchmark Stellar Horizon and Soroban RPC endpoints
+
+**Usage**
+
+```sh
+loom network-benchmark [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--rpc <url>` | Soroban RPC endpoint (repeatable) | `[]` |
+| `--horizon <url>` | Horizon endpoint (repeatable) | `[]` |
+| `--runs <n>` | Number of probes per endpoint | `5` |
+| `--timeout <ms>` | Timeout per probe in milliseconds | `5000` |
+| `--json` | Output benchmark metrics as JSON | — |
+
+**Examples**
+
+```sh
+loom network-benchmark
+loom network-benchmark --json
+loom network-benchmark --help
+```
+
 ### loom repl
 
 Start an interactive session that keeps network, aliases and $last between commands
@@ -1045,6 +1892,35 @@ loom repl [options]
 ```sh
 loom repl
 loom repl --help
+```
+
+### loom rpc-health
+
+Check Horizon and Soroban RPC health
+
+**Usage**
+
+```sh
+loom rpc-health [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--rpc-url <url>` | Override the Soroban RPC URL | — |
+| `--horizon-url <url>` | Override the Horizon URL | — |
+| `--timeout <ms>` | Request timeout in milliseconds | `5000` |
+| `--max-lag <ledgers>` | Maximum allowed Horizon/RPC ledger drift | `5` |
+| `--json` | Output the health report as JSON | — |
+
+**Examples**
+
+```sh
+loom rpc-health
+loom rpc-health --json
+loom rpc-health --help
 ```
 
 ### loom self-check
@@ -1074,6 +1950,181 @@ loom self-check [options]
 loom self-check
 loom self-check --json
 loom self-check --help
+```
+
+### loom sep10
+
+Run SEP-10 Stellar Web Authentication flows
+
+**Usage**
+
+```sh
+loom sep10 [options] [command]
+```
+
+**Examples**
+
+```sh
+loom sep10 --help
+```
+
+**Subcommands**
+
+- [`loom sep10 auth`](#loom-sep10-auth) — Authenticate to a Stellar anchor and obtain a JWT
+
+#### loom sep10 auth
+
+Authenticate to a Stellar anchor and obtain a JWT
+
+**Usage**
+
+```sh
+loom sep10 auth [options] <domain>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<domain>` | Yes | Anchor home domain | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--account <account>` | Stellar account public key Required. | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--secret-env <envVar>` | Read the signing secret from this environment variable | — |
+| `--key-alias <alias>` | Read and decrypt a signing key from the local keystore | — |
+| `--keystore <alias>` | Alias for --key-alias | — |
+| `--key <alias>` | Alias for --key-alias | — |
+| `--password-env <envVar>` | Read the keystore passphrase from this environment variable | — |
+| `--web-auth-endpoint <url>` | Override WEB_AUTH_ENDPOINT | — |
+| `--signing-key <signingKey>` | Override the anchor signing key | — |
+| `--token-only` | Print only the raw JWT | — |
+| `--json` | Output authentication result as JSON | — |
+
+**Examples**
+
+```sh
+loom sep10 auth <domain>
+loom sep10 auth <domain> --json
+loom sep10 auth --help
+```
+
+### loom snapshot
+
+Export complete Horizon account and Soroban contract state to JSON
+
+**Usage**
+
+```sh
+loom snapshot [options] [command]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--account <address>` | Account public key (G...) or @alias (repeatable) | `[]` |
+| `--contract <contractId>` | Contract ID (C...) or @alias (repeatable) | `[]` |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--rpc-url <url>` | Custom Soroban RPC endpoint URL | — |
+| `--out <file>` | Write snapshot JSON to a file instead of stdout | — |
+| `--include-ttl` | Include Soroban contract instance and WASM code TTL metadata | — |
+
+**Examples**
+
+```sh
+loom snapshot --help
+```
+
+**Subcommands**
+
+- [`loom snapshot diff`](#loom-snapshot-diff) — Compare balance, sequence, and contract TTL changes between two snapshots
+
+#### loom snapshot diff
+
+Compare balance, sequence, and contract TTL changes between two snapshots
+
+**Usage**
+
+```sh
+loom snapshot diff [options] <snapA> <snapB>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<snapA>` | Yes | — | — |
+| `<snapB>` | Yes | — | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--json` | Output diff as JSON | — |
+
+**Examples**
+
+```sh
+loom snapshot diff <snapA> <snapB>
+loom snapshot diff <snapA> <snapB> --json
+loom snapshot diff --help
+```
+
+### loom soroban
+
+Soroban smart contract lifecycle utilities
+
+**Usage**
+
+```sh
+loom soroban [options] [command]
+```
+
+**Examples**
+
+```sh
+loom soroban --help
+```
+
+**Subcommands**
+
+- [`loom soroban extend-ttl`](#loom-soroban-extend-ttl) — Extend the TTL of Soroban contract code, instance, or persistent storage entries
+
+#### loom soroban extend-ttl
+
+Extend the TTL of Soroban contract code, instance, or persistent storage entries
+
+**Usage**
+
+```sh
+loom soroban extend-ttl [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--contract <contractId>` | Contract ID (C...) or @alias Required. | — |
+| `--extend-to <ledgers>` | Number of ledgers to extend TTL to (positive integer) Required. | — |
+| `--durability <mode>` | Storage entry type to extend (instance, persistent, code) | `instance` |
+| `--key <scValSpec>` | Storage key spec (required when --durability is persistent) | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--rpc-url <url>` | Custom Soroban RPC endpoint URL | — |
+| `-s, --source <address>` | Source account public key or @alias | — |
+| `--secret <secretKey>` | Signing secret key (or set LOOM_SECRET_KEY) | — |
+| `--dry-run` | Simulate the TTL extension without signing or submitting | — |
+| `--json` | Output result as JSON | — |
+
+**Examples**
+
+```sh
+loom soroban extend-ttl
+loom soroban extend-ttl --json
+loom soroban extend-ttl --help
 ```
 
 ### loom soroban-bindings
@@ -1313,6 +2364,8 @@ loom soroban-install --help
 
 Simulate a Soroban smart contract invocation
 
+**Aliases:** `invoke`, `inv`
+
 **Usage**
 
 ```sh
@@ -1333,6 +2386,7 @@ loom soroban-invoke [options] <contractId> [method] [args...]
 | --- | --- | --- |
 | `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
 | `--rpc-url <url>` | Custom Soroban RPC endpoint URL | — |
+| `--allow-http` | Allow http://localhost endpoints for local development | — |
 | `-s, --source <address>` | Source account address used for simulation | `GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF` |
 | `--json` | Output result as JSON, with error hints under a hint field | — |
 | `--interactive` | Read the contract spec and prompt for the method and each typed argument (needs a TTY) | — |
@@ -1445,9 +2499,99 @@ loom soroban-verify-wasm <contractId> --json
 loom soroban-verify-wasm --help
 ```
 
+### loom stream
+
+Tail live Stellar and Soroban activity from the terminal
+
+**Usage**
+
+```sh
+loom stream [options] [command]
+```
+
+**Examples**
+
+```sh
+loom stream --help
+```
+
+**Subcommands**
+
+- [`loom stream events`](#loom-stream-events) — Tail Soroban contract events by polling Stellar RPC
+- [`loom stream payments`](#loom-stream-payments) — Stream payments to and from an account via Horizon SSE
+
+#### loom stream events
+
+Tail Soroban contract events by polling Stellar RPC
+
+**Usage**
+
+```sh
+loom stream events [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--rpc-url <url>` | Custom Soroban RPC endpoint URL | — |
+| `--contract <contractId>` | Contract to watch (repeatable) | `[]` |
+| `--topic <pattern>` | Positional topic filter; "*" matches any (repeatable) | `[]` |
+| `--start-ledger <n>` | Ledger to start from | — |
+| `--poll-interval <ms>` | Poll interval in milliseconds (default 3000) | — |
+| `--max-events <n>` | Stop after this many events | — |
+| `--json` | Emit one JSON object per event (NDJSON) | — |
+
+**Examples**
+
+```sh
+loom stream events
+loom stream events --json
+loom stream events --help
+```
+
+#### loom stream payments
+
+Stream payments to and from an account via Horizon SSE
+
+**Usage**
+
+```sh
+loom stream payments [options] <publicKey>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<publicKey>` | Yes | Account to monitor (G...) | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--cursor <now\|token>` | Paging token to resume from, or "now" | — |
+| `--asset <CODE>` | Only show payments of this asset code | — |
+| `--direction <in\|out\|all>` | Only show incoming, outgoing, or all payments | `all` |
+| `--max-events <n>` | Stop after this many payments | — |
+| `--save-cursor <file>` | Persist the last paging token to this file | — |
+| `--json` | Emit one JSON object per payment (NDJSON) | — |
+
+**Examples**
+
+```sh
+loom stream payments <publicKey>
+loom stream payments <publicKey> --json
+loom stream payments --help
+```
+
 ### loom submit
 
 Submit a signed transaction envelope (XDR) to the network
+
+**Aliases:** `sub`
 
 **Usage**
 
@@ -1466,6 +2610,8 @@ loom submit [options] [xdr]
 | Option | Description | Default |
 | --- | --- | --- |
 | `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--horizon-url <url>` | Custom Horizon endpoint URL | — |
+| `--allow-http` | Allow http://localhost endpoints for local development | — |
 | `--file <path>` | Read signed transaction XDR from a file | — |
 | `--xdr-file <path>` | Alias for --file <path> | — |
 | `--stdin` | Read signed transaction XDR from stdin | — |
@@ -1498,14 +2644,87 @@ loom tx --help
 
 **Subcommands**
 
+- [`loom tx batch-payment`](#loom-tx-batch-payment) — Build payment transactions for a CSV/JSON payout manifest, chunked by operation limit
+- [`loom tx build-payment`](#loom-tx-build-payment) — Build an unsigned payment (or create-account) transaction
 - [`loom tx claimable-claim`](#loom-tx-claimable-claim) — Build a transaction that claims a claimable balance
 - [`loom tx claimable-create`](#loom-tx-claimable-create) — Build a transaction that creates a claimable balance
 - [`loom tx clawback`](#loom-tx-clawback) — Build unsigned regulated asset clawback or claimable-balance clawback transactions
 - [`loom tx history`](#loom-tx-history) — List account operations or transactions with filtering and export
 - [`loom tx path-payment`](#loom-tx-path-payment) — Find a DEX route and build a path payment with slippage protection
+- [`loom tx preconditions`](#loom-tx-preconditions) — Attach CAP-21 preconditions to an unsigned transaction envelope
 - [`loom tx simulate-batch`](#loom-tx-simulate-batch) — Validate a sequential batch of XDR envelopes with virtual sequence state
 - [`loom tx trustline`](#loom-tx-trustline) — Build a transaction that adds, updates or removes an asset trustline
 - [`loom tx watch-submit`](#loom-tx-watch-submit) — Submit an XDR envelope, recover from Horizon 504/503 timeouts, and optionally fee-bump
+
+#### loom tx batch-payment
+
+Build payment transactions for a CSV/JSON payout manifest, chunked by operation limit
+
+**Usage**
+
+```sh
+loom tx batch-payment [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--source <publicKey>` | Account that funds the payouts (G...) Required. | — |
+| `--file <path>` | Manifest: .csv with destination,amount[,asset] rows, or .json array of {destination, amount, asset} Required. | — |
+| `--chunk-size <n>` | Payments per transaction (1-100) | `100` |
+| `--sequence <number>` | Current sequence number of the source account; skips Horizon (offline) | — |
+| `--fee <stroops>` | Base fee per operation in stroops (default 100) | — |
+| `--timeout <seconds>` | Transaction validity window in seconds (default 180) | — |
+| `--dry-run` | Validate and print the chunk plan without building envelopes | — |
+| `--out-dir <dir>` | Write numbered XDR envelopes and manifest.json to this directory | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--json` | Output the plan or built envelopes as JSON | — |
+
+**Examples**
+
+```sh
+loom tx batch-payment
+loom tx batch-payment --json
+loom tx batch-payment --help
+```
+
+#### loom tx build-payment
+
+Build an unsigned payment (or create-account) transaction
+
+**Usage**
+
+```sh
+loom tx build-payment [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--source <publicKey>` | Account that sends the payment (G...) Required. | — |
+| `--destination <address>` | Recipient account (G...) or muxed account (M...) Required. | — |
+| `--amount <decimal>` | Amount to send (up to 7 decimal places) Required. | — |
+| `--asset <asset>` | Asset to send (XLM or CODE:ISSUER) | `XLM` |
+| `--sequence <number>` | Current sequence number of the source account; skips Horizon (offline) | — |
+| `--fee <stroops>` | Base fee per operation in stroops (default 100) | — |
+| `--timeout <seconds>` | Transaction validity window in seconds (default 180) | — |
+| `--memo-text <text>` | Text memo (up to 28 bytes) | — |
+| `--memo-id <id>` | ID memo (unsigned 64-bit integer) | — |
+| `--memo-hash <hex>` | Hash memo (32 bytes as 64 hex characters) | — |
+| `--memo-return <hex>` | Return-hash memo (32 bytes as 64 hex characters) | — |
+| `--auto-create` | Build createAccount instead when the destination is unfunded and the asset is XLM | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--json` | Output the summary and XDR as JSON | — |
+
+**Examples**
+
+```sh
+loom tx build-payment
+loom tx build-payment --json
+loom tx build-payment --help
+```
 
 #### loom tx claimable-claim
 
@@ -1668,6 +2887,44 @@ loom tx path-payment --json
 loom tx path-payment --help
 ```
 
+#### loom tx preconditions
+
+Attach CAP-21 preconditions to an unsigned transaction envelope
+
+**Usage**
+
+```sh
+loom tx preconditions [options] <xdrString>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<xdrString>` | Yes | Base64 transaction envelope XDR | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--network-passphrase <passphrase>` | Explicit network passphrase | — |
+| `--min-ledger <n>` | Earliest ledger the transaction is valid in | — |
+| `--max-ledger <n>` | Latest ledger the transaction is valid in (0 means unbounded) | — |
+| `--min-seq-num <n>` | Minimum source account sequence number | — |
+| `--min-seq-age <sec>` | Minimum source account sequence age, in seconds | — |
+| `--min-seq-ledger-gap <n>` | Minimum ledger gap since the source account last changed | — |
+| `--extra-signer <key>` | Extra required signer (repeatable, max 2) | `[]` |
+| `--json` | Output the preconditions summary and XDR as JSON | — |
+
+**Examples**
+
+```sh
+loom tx preconditions <xdrString>
+loom tx preconditions <xdrString> --json
+loom tx preconditions --help
+```
+
 #### loom tx simulate-batch
 
 Validate a sequential batch of XDR envelopes with virtual sequence state
@@ -1787,8 +3044,14 @@ loom xdr --help
 **Subcommands**
 
 - [`loom xdr decode`](#loom-xdr-decode) — Decode a base64 XDR string into JSON
+- [`loom xdr diff`](#loom-xdr-diff) — Structurally compare two base64 TransactionEnvelope XDR strings
 - [`loom xdr encode`](#loom-xdr-encode) — Encode JSON into a canonical base64 XDR string
 - [`loom xdr fee-bump`](#loom-xdr-fee-bump) — Wrap a signed transaction envelope in a FeeBumpTransaction paid by a fee source
+- [`loom xdr validate`](#loom-xdr-validate) — Validate a transaction envelope: operations, fees, timebounds, memo, and signatures
+- [`loom xdr hash`](#loom-xdr-hash) — Compute a Stellar transaction hash and pre-authorized transaction signer
+- [`loom xdr inspect-meta`](#loom-xdr-inspect-meta) — Decode TransactionMeta and TransactionResult XDR into ledger changes and events
+- [`loom xdr sep7`](#loom-xdr-sep7) — Create and inspect SEP-0007 Stellar URI requests
+- [`loom xdr stream`](#loom-xdr-stream) — Decode line-delimited base64 XDR values from stdin as NDJSON
 - [`loom xdr verify-sig`](#loom-xdr-verify-sig) — Verify which public keys signed an envelope and whether weights meet thresholds
 
 #### loom xdr decode
@@ -1811,7 +3074,7 @@ loom xdr decode [options] [xdrString]
 
 | Option | Description | Default |
 | --- | --- | --- |
-| `-t, --type <type>` | XDR type (TransactionEnvelope\|ScVal\|LedgerKey\|Memo\|Asset) | `TransactionEnvelope` |
+| `-t, --type <type>` | XDR type (TransactionEnvelope\|TransactionResult\|TransactionMeta\|ScVal\|LedgerKey\|Memo\|Asset) | `TransactionEnvelope` |
 | `--file <path>` | Read XDR from a file | — |
 | `--xdr-file <path>` | Alias for --file <path> | — |
 | `--stdin` | Read XDR from stdin | — |
@@ -1823,6 +3086,39 @@ loom xdr decode [options] [xdrString]
 loom xdr decode
 loom xdr decode --json
 loom xdr decode --help
+```
+
+#### loom xdr diff
+
+Structurally compare two base64 TransactionEnvelope XDR strings
+
+**Usage**
+
+```sh
+loom xdr diff [options] <xdrA> <xdrB>
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<xdrA>` | Yes | First base64 encoded XDR envelope | — |
+| `<xdrB>` | Yes | Second base64 encoded XDR envelope | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--json` | Output machine-readable JSON | — |
+| `--ignore-signatures` | Ignore signature differences (compare transaction payloads only) | — |
+| `--exit-code` | Exit with code 1 if differences exist | — |
+
+**Examples**
+
+```sh
+loom xdr diff <xdrA> <xdrB>
+loom xdr diff <xdrA> <xdrB> --json
+loom xdr diff --help
 ```
 
 #### loom xdr encode
@@ -1845,7 +3141,7 @@ loom xdr encode [options] [jsonString]
 
 | Option | Description | Default |
 | --- | --- | --- |
-| `-t, --type <type>` | XDR type (TransactionEnvelope\|ScVal\|LedgerKey\|Memo\|Asset) | `TransactionEnvelope` |
+| `-t, --type <type>` | XDR type (TransactionEnvelope\|TransactionResult\|TransactionMeta\|ScVal\|LedgerKey\|Memo\|Asset) | `TransactionEnvelope` |
 | `--file <path>` | Read JSON input from a file | — |
 | `--stdin` | Read JSON input from stdin | — |
 | `--json` | Output { type, xdr, byteLength } as JSON | — |
@@ -1890,6 +3186,138 @@ loom xdr fee-bump [options] <innerXdr>
 loom xdr fee-bump <innerXdr>
 loom xdr fee-bump <innerXdr> --json
 loom xdr fee-bump --help
+```
+
+#### loom xdr validate
+
+Validate a transaction envelope: operations, fees, timebounds, memo, and signatures
+#### loom xdr hash
+
+Compute a Stellar transaction hash and pre-authorized transaction signer
+
+**Usage**
+
+```sh
+loom xdr hash [options] [xdrString]
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `[xdrString]` | No | Base64 encoded transaction envelope XDR (or - to read from stdin) | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--network-passphrase <passphrase>` | Custom network passphrase (overrides --network) | — |
+| `--signature-base` | Include the raw signature-base bytes as hexadecimal | — |
+| `--json` | Output the result as compact JSON | — |
+
+**Examples**
+
+```sh
+loom xdr hash
+loom xdr hash --json
+loom xdr hash --help
+```
+
+#### loom xdr inspect-meta
+
+Decode TransactionMeta and TransactionResult XDR into ledger changes and events
+
+**Usage**
+
+```sh
+loom xdr validate [options] <xdrString>
+loom xdr inspect-meta [options] [xdrString]
+```
+
+**Arguments**
+
+| Argument | Required | Description | Default |
+| --- | --- | --- | --- |
+| `<xdrString>` | Yes | Base64 encoded TransactionEnvelope XDR string | — |
+| `[xdrString]` | No | Base64 encoded TransactionMeta XDR string | — |
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--strict` | Exit with code 1 on warnings such as an infinite timeout or zero signatures | — |
+| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
+| `--json` | Output the validation checklist as JSON | — |
+| `--result <resultXdr>` | Base64 encoded TransactionResult XDR string to decode | — |
+| `--json` | Output the decoded metadata and results as structured JSON | — |
+
+**Examples**
+
+```sh
+loom xdr validate <xdrString>
+loom xdr validate <xdrString> --json
+loom xdr validate --help
+loom xdr inspect-meta
+loom xdr inspect-meta --json
+loom xdr inspect-meta --help
+```
+
+#### loom xdr sep7
+
+Create and inspect SEP-0007 Stellar URI requests
+
+**Usage**
+
+```sh
+loom xdr sep7 [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--from-xdr <base64>` | Create a web+stellar:tx URI from a base64 TransactionEnvelope | — |
+| `--parse <uri>` | Parse and validate a web+stellar:tx or web+stellar:pay URI | — |
+| `--callback <callback>` | Optional SEP-0007 callback, for example url:https://example.com/callback | — |
+| `--msg <message>` | Optional message shown to the wallet user (maximum 300 characters) | — |
+| `--origin-domain <domain>` | Originating fully qualified domain name (requires a signing key) | — |
+| `--network-passphrase <passphrase>` | Network passphrase used for the embedded transaction | — |
+| `--signing-key-file <path>` | Read the Ed25519 URI signing secret from a protected file | — |
+| `--verify-key <G...>` | Verify a parsed URI signature against this Ed25519 public key | — |
+| `--json` | Output decoded parameters and transaction summary as JSON | — |
+
+**Examples**
+
+```sh
+loom xdr sep7
+loom xdr sep7 --json
+loom xdr sep7 --help
+```
+
+#### loom xdr stream
+
+Decode line-delimited base64 XDR values from stdin as NDJSON
+
+**Usage**
+
+```sh
+loom xdr stream [options]
+```
+
+**Options**
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `-t, --type <type>` | XDR type (TransactionEnvelope\|TransactionResult\|TransactionMeta\|ScVal\|LedgerKey\|Memo\|Asset) | `TransactionEnvelope` |
+| `--continue-on-error` | Emit { line, error } NDJSON records and keep processing | — |
+| `--select <fieldPath>` | Output only a dot-separated field path from each decoded value | — |
+
+**Examples**
+
+```sh
+loom xdr stream
+loom xdr stream --help
 ```
 
 #### loom xdr verify-sig
