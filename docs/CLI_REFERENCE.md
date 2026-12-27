@@ -2210,36 +2210,35 @@ loom xdr fee-bump <innerXdr> --json
 loom xdr fee-bump --help
 ```
 
-#### loom xdr validate
+#### loom xdr inspect-meta
 
-Validate a transaction envelope: operations, fees, timebounds, memo, and signatures
+Decode TransactionMeta and TransactionResult XDR into ledger changes and events
 
 **Usage**
 
 ```sh
-loom xdr validate [options] <xdrString>
+loom xdr inspect-meta [options] [xdrString]
 ```
 
 **Arguments**
 
 | Argument | Required | Description | Default |
 | --- | --- | --- | --- |
-| `<xdrString>` | Yes | Base64 encoded TransactionEnvelope XDR string | — |
+| `[xdrString]` | No | Base64 encoded TransactionMeta XDR string | — |
 
 **Options**
 
 | Option | Description | Default |
 | --- | --- | --- |
-| `--strict` | Exit with code 1 on warnings such as an infinite timeout or zero signatures | — |
-| `-n, --network <network>` | Network to use (testnet, mainnet, futurenet) | `testnet` |
-| `--json` | Output the validation checklist as JSON | — |
+| `--result <resultXdr>` | Base64 encoded TransactionResult XDR string to decode | — |
+| `--json` | Output the decoded metadata and results as structured JSON | — |
 
 **Examples**
 
 ```sh
-loom xdr validate <xdrString>
-loom xdr validate <xdrString> --json
-loom xdr validate --help
+loom xdr inspect-meta
+loom xdr inspect-meta --json
+loom xdr inspect-meta --help
 ```
 
 #### loom xdr validate

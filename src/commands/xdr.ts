@@ -82,10 +82,7 @@ export const inspectMetaCommand = xdrCommand
   .command('inspect-meta')
   .description('Decode TransactionMeta and TransactionResult XDR into ledger changes and events')
   .argument('[xdrString]', 'Base64 encoded TransactionMeta XDR string')
-  .option(
-    '--result <resultXdr>',
-    'Base64 encoded TransactionResult XDR string to decode',
-  )
+  .option('--result <resultXdr>', 'Base64 encoded TransactionResult XDR string to decode')
   .option('--json', 'Output the decoded metadata and results as structured JSON')
   .action(async (xdrArg: string | undefined, options: InspectMetaOptions) => {
     const { runInspectMeta } = await import('../handlers/xdr.js');
